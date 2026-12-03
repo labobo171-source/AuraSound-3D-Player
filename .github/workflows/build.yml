@@ -1531,10 +1531,6 @@ jobs:
               }
           }
           
-          EOF9.sp)
-                  }
-              }
-          }
           EOF
           cat > app/src/main/java/ir/player/music/MainActivity.kt <<'EOF'
           package ir.player.music
