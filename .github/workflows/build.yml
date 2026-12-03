@@ -399,11 +399,14 @@ jobs:
 
                   val output = replaceOutputBuffer(bytes)
                   val state = stateProvider()
+                  // Intensity is the master wet-level for every sound effect, not just
+                  // the spatial modes. This makes its slider audible with Bass Boost too.
                   val level = (state.intensity.coerceIn(0f, 100f) / 100f) *
-                      if (state.drivingMode) 0.72f else 1f
-                  val surroundWidth = if (state.power && state.surround3d) 0.78f * level else 0f
+                      if (state.drivingMode) 0.78f else 1f
+                  val surroundWidth = if (state.power && state.surround3d) 1.35f * level else 0f
                   val activeSpeakers = state.speakerLayout.count { it }.coerceIn(0, 7)
-                  val speakerWidth = if (state.power && state.speaker3d) 0.82f * (activeSpeakers / 7f) * level else 0f
+                  val speakerWidth = if (state.power && state.speaker3d)
+                      1.55f * (activeSpeakers / 7f) * level else 0f
                   val crystalWidth = if (state.stereoWidthEnabled) {
                       0.65f * state.stereoWidth.coerceIn(0f, 100f) / 100f
                   } else 0f
@@ -434,8 +437,12 @@ jobs:
                           trebleLow[c] += 0.42f * (x - trebleLow[c])
                           vocalLow[c] += 0.035f * (x - vocalLow[c])
                           vocalHigh[c] += 0.34f * (x - vocalHigh[c])
-                          val bassBoost = state.bass.coerceIn(-100f,100f) / 100f * 0.42f
-                          val trebleBoost = state.treble.coerceIn(-100f,100f) / 100f * 0.32f
+                          // Boom Effect is the master switch for the audio DSP.
+                          // Bass Boost is a stronger low-shelf blend so it is clearly audible.
+                          val bassBoost = if (state.power)
+                              state.bass.coerceIn(0f, 100f) / 100f * level * 1.05f else 0f
+                          val trebleBoost = if (state.power)
+                              state.treble.coerceIn(-100f,100f) / 100f * level * 0.55f else 0f
                           processed[c] = x + lowPass[c] * bassBoost +
                               (x - lowPass[c]) * (crystal * 0.22f + smartBoost) +
                               (x - trebleLow[c]) * (ultra * 0.30f + trebleBoost) +
@@ -1656,6 +1663,9 @@ jobs:
                           }
                           EffectTile("◖))", "3D Speakers", s.speaker3d, Color(0xFFB99A31),
                               Modifier.weight(1f)) {
+                              // Activating the tile must enable the effect immediately;
+                              // the dialog is for choosing which virtual speakers are active.
+                              Sound.set { it.copy(speaker3d = !it.speaker3d) }
                               showSpeakers = true
                           }
                       }
