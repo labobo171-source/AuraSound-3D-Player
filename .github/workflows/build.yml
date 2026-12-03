@@ -165,6 +165,9 @@ jobs:
               val bass: Float = 0f,
               val treble: Float = 0f,
               val bands: List<Float> = List(8) { 0f },
+              val eqPreset: String = "Auto",
+              val playbackSpeed: Float = 1f,
+              val playbackPitch: Float = 1f,
               val surround3d: Boolean = false,
               val speaker3d: Boolean = false,
               val speakerLayout: List<Boolean> = List(7) { true },
@@ -220,23 +223,22 @@ jobs:
               }
           }
 
-          data class Preset(
-              val name: String, val amp: Float, val bass: Float,
-              val treble: Float, val curve: List<Float>
-          )
-
+          data class Preset(val name: String, val curve: List<Float>)
           val PRESETS = listOf(
-              Preset("خنثی", 0f, 0f, 0f, listOf(0f, 0f, 0f, 0f, 0f)),
-              Preset("بیس نرم", 1f, -35f, 15f, listOf(0f, -10f, 6f, 10f, 14f)),
-              Preset("زیر شفاف", 1f, -15f, 42f, listOf(-6f, -4f, 0f, 18f, 24f)),
-              Preset("بلند", 2f, -20f, 25f, listOf(0f, -6f, 4f, 12f, 18f)),
-              Preset("وکال", 1f, -30f, 30f, listOf(-20f, -10f, 22f, 26f, 10f)),
-              Preset("سینمایی", 2f, 18f, 22f, listOf(12f, 8f, -6f, 6f, 16f)),
-              Preset("شب", 0f, -25f, -15f, listOf(-12f, -8f, 0f, -8f, -14f))
+              Preset("Auto", listOf(0f,0f,0f,0f,0f,0f,0f,0f)),
+              Preset("Pop", listOf(-18f,-8f,8f,22f,14f,2f,-8f,-12f)),
+              Preset("Rock", listOf(28f,18f,-8f,-14f,10f,22f,30f,28f)),
+              Preset("Jazz", listOf(18f,10f,2f,12f,-8f,-8f,10f,18f)),
+              Preset("Classical", listOf(22f,14f,4f,-4f,-8f,2f,16f,24f)),
+              Preset("Dance", listOf(30f,24f,8f,0f,12f,22f,28f,30f)),
+              Preset("Hip-Hop", listOf(32f,26f,12f,-8f,-4f,8f,18f,22f)),
+              Preset("Acoustic", listOf(10f,8f,2f,12f,18f,20f,12f,8f)),
+              Preset("Vocal", listOf(-20f,-12f,4f,24f,28f,18f,4f,-8f)),
+              Preset("Podcast", listOf(-28f,-16f,8f,26f,22f,8f,-10f,-24f)),
+              Preset("Bass", listOf(38f,30f,16f,0f,-8f,-12f,-18f,-20f)),
+              Preset("Treble", listOf(-20f,-16f,-8f,4f,16f,28f,34f,38f))
           )
-
-          fun presetCurve(base: List<Float>): List<Float> =
-              List(8) { i -> base.getOrElse(i) { 0f } }
+          fun presetCurve(base: List<Float>): List<Float> = List(8) { i -> base.getOrElse(i) { 0f } }
 
           class SoundEngine(sessionId: Int) {
 
@@ -295,11 +297,16 @@ jobs:
                       e.enabled = on || crystalEqOn
                       for (b in 0 until n) {
                           val hz = e.getCenterFreq(b.toShort()) / 1000
-                          var db = if (on) when {
-                              hz in 2500..7000 -> 0.9f
-                              hz in 7001..12000 -> 0.45f
-                              hz < 90 -> -0.27f
-                              else -> 0f
+                          val bandPosition = if (n <= 1) 0f else b.toFloat() * 7f / (n - 1).toFloat()
+                          val lower = bandPosition.toInt().coerceIn(0, 7)
+                          val upper = (lower + 1).coerceAtMost(7)
+                          val blend = bandPosition - lower
+                          var db = if (on) {
+                              val userBand = s.bands.getOrElse(lower) { 0f } * (1f - blend) +
+                                  s.bands.getOrElse(upper) { 0f } * blend
+                              userBand / 100f * (max / 100f).coerceAtLeast(1f) * 0.82f +
+                                  if (hz < 180) s.bass.coerceIn(-100f,100f) / 100f * 4.5f
+                                  else if (hz > 5000) s.treble.coerceIn(-100f,100f) / 100f * 4f else 0f
                           } else 0f
 
                           if (s.crystalClear) {
@@ -395,7 +402,8 @@ jobs:
                   val level = (state.intensity.coerceIn(0f, 100f) / 100f) *
                       if (state.drivingMode) 0.72f else 1f
                   val surroundWidth = if (state.power && state.surround3d) 0.78f * level else 0f
-                  val speakerWidth = if (state.power && state.speaker3d) 0.48f * level else 0f
+                  val activeSpeakers = state.speakerLayout.count { it }.coerceIn(0, 7)
+                  val speakerWidth = if (state.power && state.speaker3d) 0.82f * (activeSpeakers / 7f) * level else 0f
                   val crystalWidth = if (state.stereoWidthEnabled) {
                       0.65f * state.stereoWidth.coerceIn(0f, 100f) / 100f
                   } else 0f
@@ -426,9 +434,11 @@ jobs:
                           trebleLow[c] += 0.42f * (x - trebleLow[c])
                           vocalLow[c] += 0.035f * (x - vocalLow[c])
                           vocalHigh[c] += 0.34f * (x - vocalHigh[c])
-                          processed[c] = x +
+                          val bassBoost = state.bass.coerceIn(-100f,100f) / 100f * 0.42f
+                          val trebleBoost = state.treble.coerceIn(-100f,100f) / 100f * 0.32f
+                          processed[c] = x + lowPass[c] * bassBoost +
                               (x - lowPass[c]) * (crystal * 0.22f + smartBoost) +
-                              (x - trebleLow[c]) * (ultra * 0.30f) +
+                              (x - trebleLow[c]) * (ultra * 0.30f + trebleBoost) +
                               (vocalHigh[c] - vocalLow[c]) * (vocal * 0.28f)
                       }
 
