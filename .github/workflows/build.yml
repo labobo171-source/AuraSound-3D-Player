@@ -931,6 +931,7 @@ jobs:
                       Brush.verticalGradient(listOf(p.b, p.a)),
                       topLeft = Offset(0f, h * startFrac), size = Size(w, th),
                       cornerRadius = CornerRadius(w / 2f, w / 2f)
+          EOF
           cat > app/src/main/java/ir/player/music/Studio.kt <<'EOF'
           package ir.player.music
           
