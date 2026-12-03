@@ -498,6 +498,7 @@ jobs:
           import androidx.media3.common.C
           import androidx.media3.common.util.UnstableApi
           import androidx.media3.common.Player
+          import androidx.media3.common.PlaybackParameters
           import androidx.media3.exoplayer.ExoPlayer
           import androidx.media3.session.DefaultMediaNotificationProvider
           import androidx.media3.session.MediaSession
@@ -581,6 +582,12 @@ jobs:
                   scope.launch {
                       Sound.state.collect { st ->
                           player?.volume = if (st.muted) 0f else Sound.outputGain(st) * 0.88f
+                          try {
+                              player?.playbackParameters = PlaybackParameters(
+                                  st.playbackSpeed.coerceIn(0.5f, 1.5f),
+                                  st.playbackPitch.coerceIn(0.5f, 1.5f)
+                              )
+                          } catch (_: Throwable) { }
                       }
                   }
               }
@@ -1683,16 +1690,29 @@ jobs:
                       }
                       Text("تنظیم", color = Color(0xFF69D8F2), fontSize = 13.sp)
                   }
-                  EffectRow("♫", "Pitch", Color(0xFF28B95D), "0.00") { }
+                  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                          EffectIcon("♫", Color(0xFF28B95D))
+                          Spacer(Modifier.width(8.dp))
+                          Text("Pitch", color = Color.White, fontSize = 14.sp)
+                          Spacer(Modifier.weight(1f))
+                          Text(String.format("%.2f×", s.playbackPitch), color = TextLo, fontSize = 11.sp)
+                      }
+                      Slider(value = s.playbackPitch, onValueChange = { v ->
+                          Sound.set { it.copy(playbackPitch = v) }
+                      }, valueRange = 0.5f..1.5f)
+                  }
                   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                       Row(verticalAlignment = Alignment.CenterVertically) {
                           EffectIcon("≋", Color(0xFFEF4058))
                           Spacer(Modifier.width(8.dp))
                           Text("Tempo", color = Color.White, fontSize = 14.sp)
                           Spacer(Modifier.weight(1f))
-                          Text("1.00×", color = TextLo, fontSize = 11.sp)
+                          Text(String.format("%.2f×", s.playbackSpeed), color = TextLo, fontSize = 11.sp)
                       }
-                      Slider(value = 1f, onValueChange = {}, valueRange = 0.5f..1.5f,
+                      Slider(value = s.playbackSpeed, onValueChange = { v ->
+                          Sound.set { it.copy(playbackSpeed = v) }
+                      }, valueRange = 0.5f..1.5f,
                           colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFE88B9A)))
                   }
                   Row(verticalAlignment = Alignment.CenterVertically) {
