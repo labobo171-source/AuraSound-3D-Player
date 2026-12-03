@@ -1599,6 +1599,7 @@ jobs:
           @Composable
           fun Studio(p: Pal, s: SoundState, info: EngineInfo) {
               var showSpeakers by remember { mutableStateOf(false) }
+              var showEqualizer by remember { mutableStateOf(false) }
               val speakerCount = 7
               val enabled = s.speakerLayout.take(speakerCount).let { list ->
                   if (list.size == speakerCount) list else List(speakerCount) { true }
@@ -1669,8 +1670,18 @@ jobs:
                       }
                   }
           
-                  EffectRow("☷", "Equalizer", Color(0xFF31A9E9), "AUTO") {
-                      Text("تنظیمات اکولایزر از صفحه Crystal Audio در دسترس است.", color = TextLo, fontSize = 10.sp)
+                  Row(
+                      Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                          .background(Color(0xFF214767)).clickable { showEqualizer = true }.padding(12.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
+                      EffectIcon("☷", Color(0xFF31A9E9))
+                      Spacer(Modifier.width(10.dp))
+                      Column(Modifier.weight(1f)) {
+                          Text("Equalizer", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                          Text("پروفایل: ${s.eqPreset}", color = TextLo, fontSize = 11.sp)
+                      }
+                      Text("تنظیم", color = Color(0xFF69D8F2), fontSize = 13.sp)
                   }
                   EffectRow("♫", "Pitch", Color(0xFF28B95D), "0.00") { }
                   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1698,6 +1709,30 @@ jobs:
                   }
               }
           
+              if (showEqualizer) {
+                  EqualizerDialog(
+                      selected = s.eqPreset,
+                      bands = s.bands,
+                      onPreset = { name ->
+                          val preset = PRESETS.firstOrNull { it.name == name }
+                          Sound.set { current ->
+                              current.copy(
+                                  eqPreset = name,
+                                  bands = preset?.let { presetCurve(it.curve) } ?: current.bands,
+                                  bass = if (name == "Bass") 38f else if (name == "Auto") 0f else current.bass,
+                                  treble = if (name == "Treble") 38f else if (name == "Auto") 0f else current.treble
+                              )
+                          }
+                      },
+                      onBand = { i, v -> Sound.set { current ->
+                          val updated = current.bands.toMutableList()
+                          if (i in updated.indices) updated[i] = v
+                          current.copy(eqPreset = "دستی", bands = updated)
+                      } },
+                      onReset = { Sound.set { it.copy(eqPreset = "Auto", bands = List(8) { 0f }, bass = 0f, treble = 0f) } },
+                      onDone = { showEqualizer = false }
+                  )
+              }
               if (showSpeakers) {
                   SpeakerLayoutDialog(
                       selected = enabled,
@@ -1768,6 +1803,51 @@ jobs:
               }
           }
           
+          @Composable
+          private fun EqualizerDialog(
+              selected: String,
+              bands: List<Float>,
+              onPreset: (String) -> Unit,
+              onBand: (Int, Float) -> Unit,
+              onReset: () -> Unit,
+              onDone: () -> Unit
+          ) {
+              val labels = listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "4 kHz", "16 kHz")
+              AlertDialog(
+                  onDismissRequest = onDone,
+                  containerColor = Color(0xFF102A3D),
+                  title = { Text("Equalizer", color = Color.White, fontWeight = FontWeight.Bold) },
+                  text = {
+                      Column(Modifier.fillMaxWidth().height(480.dp).verticalScroll(rememberScrollState()),
+                          verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                          Text("پروفایل‌های آماده", color = Color(0xFF75D7ED), fontSize = 12.sp)
+                          Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                              PRESETS.forEach { preset ->
+                                  TextButton(onClick = { onPreset(preset.name) }) {
+                                      Text(preset.name,
+                                          color = if (selected == preset.name) Color(0xFF65E6D0) else Color.White,
+                                          fontSize = 11.sp)
+                                  }
+                              }
+                          }
+                          Text("تنظیم دستی باندها", color = Color(0xFF75D7ED), fontSize = 12.sp)
+                          labels.forEachIndexed { i, label ->
+                              Column {
+                                  Row(verticalAlignment = Alignment.CenterVertically) {
+                                      Text(label, color = Color.White, modifier = Modifier.weight(1f), fontSize = 11.sp)
+                                      Text("${bands.getOrElse(i) { 0f }.toInt()} dB", color = Color(0xFFB7C7D2), fontSize = 10.sp)
+                                  }
+                                  Slider(value = bands.getOrElse(i) { 0f }.coerceIn(-100f, 100f),
+                                      onValueChange = { onBand(i, it) }, valueRange = -100f..100f)
+                              }
+                          }
+                      }
+                  },
+                  confirmButton = { TextButton(onClick = onDone) { Text("DONE", color = Color(0xFF65E6D0)) } },
+                  dismissButton = { TextButton(onClick = onReset) { Text("RESET", color = Color(0xFF65E6D0)) } }
+              )
+          }
+
           @Composable
           private fun SpeakerLayoutDialog(
               selected: List<Boolean>,
