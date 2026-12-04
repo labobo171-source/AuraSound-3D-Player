@@ -166,8 +166,6 @@ jobs:
               val treble: Float = 0f,
               val bands: List<Float> = List(8) { 0f },
               val eqPreset: String = "Auto",
-              val playbackSpeed: Float = 1f,
-              val playbackPitch: Float = 1f,
               val surround3d: Boolean = false,
               val speaker3d: Boolean = false,
               val speakerLayout: List<Boolean> = List(7) { true },
@@ -370,7 +368,7 @@ jobs:
               private val speakerDelayMs = floatArrayOf(2.7f, 3.9f, 5.4f, 6.8f, 8.6f, 10.2f, 12.4f)
               private val speakerDelayRead = IntArray(7)
               private val speakerPans = floatArrayOf(-0.82f, 0.82f, -1.0f, 1.0f, -0.68f, 0.68f, 0.0f)
-              private val speakerGains = floatArrayOf(0.17f, 0.17f, 0.19f, 0.19f, 0.21f, 0.21f, 0.16f)
+              private val speakerGains = floatArrayOf(0.52f, 0.52f, 0.48f, 0.48f, 0.46f, 0.46f, 0.42f)
 
               override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
                   val supportedEncoding = inputAudioFormat.encoding == AudioFormat.ENCODING_PCM_16BIT ||
@@ -486,8 +484,10 @@ jobs:
                           if (crystalWidth > 0f || spatialActive) {
                               val mid = (processed[0] + processed[1]) * 0.5f
                               val side = (processed[0] - processed[1]) * 0.5f * width
-                              var left = mid + side
-                              var right = mid - side
+                              // When virtual speakers are active, do not leave the original
+                              // stereo signal underneath them: that dry path made Mute ineffective.
+                              var left = if (activeSpeakers > 0) 0f else mid + side
+                              var right = if (activeSpeakers > 0) 0f else mid - side
                               // 3D Surround has its own diffuse cross-channel reflection.
                               if (surroundWidth > 0f) {
                                   left += delayedR * 0.18f * surroundWidth
@@ -516,7 +516,7 @@ jobs:
                                       val pan = speakerPans[i]
                                       val leftPan = kotlin.math.sqrt((1f - pan) * 0.5f)
                                       val rightPan = kotlin.math.sqrt((1f + pan) * 0.5f)
-                                      val amount = speakerGains[i] * level * norm
+                                      val amount = speakerGains[i] * level * norm * 1.6f
                                       left += mono * amount * leftPan
                                       right += mono * amount * rightPan
                                   }
@@ -575,7 +575,6 @@ jobs:
           import androidx.media3.common.C
           import androidx.media3.common.util.UnstableApi
           import androidx.media3.common.Player
-          import androidx.media3.common.PlaybackParameters
           import androidx.media3.exoplayer.ExoPlayer
           import androidx.media3.session.DefaultMediaNotificationProvider
           import androidx.media3.session.MediaSession
@@ -659,12 +658,6 @@ jobs:
                   scope.launch {
                       Sound.state.collect { st ->
                           player?.volume = if (st.muted) 0f else Sound.outputGain(st) * 0.88f
-                          try {
-                              player?.playbackParameters = PlaybackParameters(
-                                  st.playbackSpeed.coerceIn(0.5f, 1.5f),
-                                  st.playbackPitch.coerceIn(0.5f, 1.5f)
-                              )
-                          } catch (_: Throwable) { }
                       }
                   }
               }
@@ -1773,31 +1766,6 @@ jobs:
                           Text("پروفایل: ${s.eqPreset}", color = TextLo, fontSize = 11.sp)
                       }
                       Text("تنظیم", color = Color(0xFF69D8F2), fontSize = 13.sp)
-                  }
-                  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          EffectIcon("♫", Color(0xFF28B95D))
-                          Spacer(Modifier.width(8.dp))
-                          Text("Pitch", color = Color.White, fontSize = 14.sp)
-                          Spacer(Modifier.weight(1f))
-                          Text(String.format("%.2f×", s.playbackPitch), color = TextLo, fontSize = 11.sp)
-                      }
-                      Slider(value = s.playbackPitch, onValueChange = { v ->
-                          Sound.set { it.copy(playbackPitch = v) }
-                      }, valueRange = 0.5f..1.5f)
-                  }
-                  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          EffectIcon("≋", Color(0xFFEF4058))
-                          Spacer(Modifier.width(8.dp))
-                          Text("Tempo", color = Color.White, fontSize = 14.sp)
-                          Spacer(Modifier.weight(1f))
-                          Text(String.format("%.2f×", s.playbackSpeed), color = TextLo, fontSize = 11.sp)
-                      }
-                      Slider(value = s.playbackSpeed, onValueChange = { v ->
-                          Sound.set { it.copy(playbackSpeed = v) }
-                      }, valueRange = 0.5f..1.5f,
-                          colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFE88B9A)))
                   }
                   Row(verticalAlignment = Alignment.CenterVertically) {
                       EffectIcon("◔", Color(0xFF7440DF))
