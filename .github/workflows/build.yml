@@ -363,6 +363,10 @@ jobs:
               private var noiseLow = FloatArray(2)
               private var brownNoise = FloatArray(2)
               private var noiseSeed = 0x13579BDF
+              private var sampleRate = 48000
+              private var delayLeft = FloatArray(4800)
+              private var delayRight = FloatArray(4800)
+              private var delayIndex = 0
 
               override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
                   val supportedEncoding = inputAudioFormat.encoding == AudioFormat.ENCODING_PCM_16BIT ||
@@ -371,6 +375,11 @@ jobs:
                       return AudioProcessor.AudioFormat.NOT_SET
                   }
                   channels = inputAudioFormat.channelCount
+                  sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+                  val delayCapacity = maxOf(2048, sampleRate / 10)
+                  delayLeft = FloatArray(delayCapacity)
+                  delayRight = FloatArray(delayCapacity)
+                  delayIndex = 0
                   lowPass = FloatArray(channels)
                   trebleLow = FloatArray(channels)
                   vocalLow = FloatArray(channels)
@@ -388,6 +397,9 @@ jobs:
                   envelope = 0f
                   noiseLow.fill(0f)
                   brownNoise.fill(0f)
+                  delayLeft.fill(0f)
+                  delayRight.fill(0f)
+                  delayIndex = 0
               }
 
               override fun queueInput(inputBuffer: ByteBuffer) {
@@ -403,14 +415,18 @@ jobs:
                   // the spatial modes. This makes its slider audible with Bass Boost too.
                   val level = (state.intensity.coerceIn(0f, 100f) / 100f) *
                       if (state.drivingMode) 0.78f else 1f
-                  val surroundWidth = if (state.power && state.surround3d) 1.35f * level else 0f
+                  // Spatial modes are independent from Boom/EQ power. Intensity is
+                  // their wet control; turning Boom Effect off must not disable 3D.
+                  val surroundWidth = if (state.surround3d) 0.95f * level else 0f
                   val activeSpeakers = state.speakerLayout.count { it }.coerceIn(0, 7)
-                  val speakerWidth = if (state.power && state.speaker3d)
-                      1.55f * (activeSpeakers / 7f) * level else 0f
+                  val speakerAmount = if (state.speaker3d && activeSpeakers > 0)
+                      (activeSpeakers / 7f) * level else 0f
+                  val speakerWidth = 0.55f * speakerAmount
                   val crystalWidth = if (state.stereoWidthEnabled) {
                       0.65f * state.stereoWidth.coerceIn(0f, 100f) / 100f
                   } else 0f
                   val width = 1f + surroundWidth + speakerWidth + crystalWidth
+                  val spatialActive = surroundWidth > 0f || speakerAmount > 0f
 
                   // Crystal controls deliberately do not depend on the master EQ power switch.
                   val crystal = if (state.crystalClear) state.crystalAmount.coerceIn(0f, 100f) / 100f else 0f
@@ -449,11 +465,39 @@ jobs:
                               (vocalHigh[c] - vocalLow[c]) * (vocal * 0.28f)
                       }
 
-                      if (channels >= 2 && (crystalWidth > 0f || surroundWidth > 0f || speakerWidth > 0f)) {
-                          val mid = (processed[0] + processed[1]) * 0.5f
-                          val side = (processed[0] - processed[1]) * 0.5f * width
-                          processed[0] = mid + side
-                          processed[1] = mid - side
+                      if (channels >= 2) {
+                          // Keep the delay line warm while effects are off, so enabling
+                          // a mode never replays stale samples from an earlier track.
+                          val delayMs = if (speakerAmount > 0f) 11f else 7f
+                          val delaySamples = (sampleRate * delayMs / 1000f).roundToInt()
+                              .coerceIn(1, delayLeft.lastIndex)
+                          val readIndex = (delayIndex - delaySamples + delayLeft.size) % delayLeft.size
+                          val delayedL = delayLeft[readIndex]
+                          val delayedR = delayRight[readIndex]
+                          delayLeft[delayIndex] = processed[0]
+                          delayRight[delayIndex] = processed[1]
+                          delayIndex = (delayIndex + 1) % delayLeft.size
+
+                          if (crystalWidth > 0f || spatialActive) {
+                              val mid = (processed[0] + processed[1]) * 0.5f
+                              val side = (processed[0] - processed[1]) * 0.5f * width
+                              var left = mid + side
+                              var right = mid - side
+                              // Surround adds a subtle delayed opposite-channel reflection.
+                              if (surroundWidth > 0f) {
+                                  left += delayedR * 0.14f * level
+                                  right += delayedL * 0.14f * level
+                              }
+                              // Speakers adds a separate virtual rear/side layer.
+                              // Layout switches scale this effect; they are not discrete outputs.
+                              if (speakerAmount > 0f) {
+                                  val rearMix = 0.22f * speakerAmount
+                                  left += delayedR * rearMix + delayedL * rearMix * 0.12f
+                                  right += delayedL * rearMix + delayedR * rearMix * 0.12f
+                              }
+                              processed[0] = left
+                              processed[1] = right
+                          }
                       }
 
                       if (dynamic > 0f) {
@@ -1663,10 +1707,14 @@ jobs:
                           }
                           EffectTile("◖))", "3D Speakers", s.speaker3d, Color(0xFFB99A31),
                               Modifier.weight(1f)) {
-                              // Activating the tile must enable the effect immediately;
-                              // the dialog is for choosing which virtual speakers are active.
-                              Sound.set { it.copy(speaker3d = !it.speaker3d) }
-                              showSpeakers = true
+                              // First tap enables the effect and opens its layout.
+                              // Tapping again turns it off without reopening the dialog.
+                              if (s.speaker3d) {
+                                  Sound.set { it.copy(speaker3d = false) }
+                              } else {
+                                  Sound.set { it.copy(speaker3d = true) }
+                                  showSpeakers = true
+                              }
                           }
                       }
                       Row(verticalAlignment = Alignment.CenterVertically) {
