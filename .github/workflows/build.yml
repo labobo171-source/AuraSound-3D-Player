@@ -367,6 +367,10 @@ jobs:
               private var delayLeft = FloatArray(4800)
               private var delayRight = FloatArray(4800)
               private var delayIndex = 0
+              private val speakerDelayMs = floatArrayOf(2.7f, 3.9f, 5.4f, 6.8f, 8.6f, 10.2f, 12.4f)
+              private val speakerDelayRead = IntArray(7)
+              private val speakerPans = floatArrayOf(-0.82f, 0.82f, -1.0f, 1.0f, -0.68f, 0.68f, 0.0f)
+              private val speakerGains = floatArrayOf(0.17f, 0.17f, 0.19f, 0.19f, 0.21f, 0.21f, 0.16f)
 
               override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
                   val supportedEncoding = inputAudioFormat.encoding == AudioFormat.ENCODING_PCM_16BIT ||
@@ -421,7 +425,6 @@ jobs:
                   val speakerEnabled = if (state.speakerLayout.size >= 7)
                       state.speakerLayout.take(7) else List(7) { state.speakerLayout.getOrElse(it) { true } }
                   val activeSpeakers = if (state.speaker3d) speakerEnabled.count { it } else 0
-                  val speakerAmount = if (activeSpeakers > 0) level else 0f
                   val crystalWidth = if (state.stereoWidthEnabled) {
                       0.65f * state.stereoWidth.coerceIn(0f, 100f) / 100f
                   } else 0f
@@ -469,15 +472,13 @@ jobs:
                           // A shared stereo delay ring feeds seven independently selectable
                           // virtual speaker paths. Every layout switch controls its own path.
                           // These are binaural-style stereo reflections, not discrete hardware outputs.
-                          val speakerDelayMs = floatArrayOf(2.7f, 3.9f, 5.4f, 6.8f, 8.6f, 10.2f, 12.4f)
-                          val delayRead = IntArray(7)
                           for (i in 0 until 7) {
                               val delaySamples = (sampleRate * speakerDelayMs[i] / 1000f).roundToInt()
                                   .coerceIn(1, delayLeft.lastIndex)
-                              delayRead[i] = (delayIndex - delaySamples + delayLeft.size) % delayLeft.size
+                              speakerDelayRead[i] = (delayIndex - delaySamples + delayLeft.size) % delayLeft.size
                           }
-                          val delayedL = delayLeft[delayRead[2]]
-                          val delayedR = delayRight[delayRead[3]]
+                          val delayedL = delayLeft[speakerDelayRead[2]]
+                          val delayedR = delayRight[speakerDelayRead[3]]
                           delayLeft[delayIndex] = processed[0]
                           delayRight[delayIndex] = processed[1]
                           delayIndex = (delayIndex + 1) % delayLeft.size
@@ -497,12 +498,10 @@ jobs:
                               // front L/R, side L/R, rear L/R and a centered low-frequency sub layer.
                               // Different tap times and stereo feeds make each switch audibly distinct.
                               if (activeSpeakers > 0) {
-                                  val pans = floatArrayOf(-0.82f, 0.82f, -1.0f, 1.0f, -0.68f, 0.68f, 0.0f)
-                                  val gains = floatArrayOf(0.17f, 0.17f, 0.19f, 0.19f, 0.21f, 0.21f, 0.16f)
                                   val norm = 1f / kotlin.math.sqrt(activeSpeakers.toFloat())
                                   for (i in 0 until 7) {
                                       if (!speakerEnabled[i]) continue
-                                      val tap = delayRead[i]
+                                      val tap = speakerDelayRead[i]
                                       val tapL = delayLeft[tap]
                                       val tapR = delayRight[tap]
                                       val mono = when (i) {
@@ -514,10 +513,10 @@ jobs:
                                           5 -> tapR * 0.28f + tapL * 0.72f
                                           else -> (lowPass[0] + lowPass[1]) * 0.5f
                                       }
-                                      val pan = pans[i]
+                                      val pan = speakerPans[i]
                                       val leftPan = kotlin.math.sqrt((1f - pan) * 0.5f)
                                       val rightPan = kotlin.math.sqrt((1f + pan) * 0.5f)
-                                      val amount = gains[i] * level * norm
+                                      val amount = speakerGains[i] * level * norm
                                       left += mono * amount * leftPan
                                       right += mono * amount * rightPan
                                   }
