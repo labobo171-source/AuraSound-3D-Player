@@ -164,12 +164,14 @@ jobs:
               val ampDb: Float = 0f,
               val bass: Float = 0f,
               val treble: Float = 0f,
+              val trebleBoostEnabled: Boolean = false,
+              val trebleBoostAmount: Float = 45f,
               val bands: List<Float> = List(8) { 0f },
               val eqPreset: String = "Auto",
               val surround3d: Boolean = false,
               val speaker3d: Boolean = false,
               val binaural3d: Boolean = false,
-              val intensity: Float = 55f,
+              val intensity: Float = 100f,
               val drivingMode: Boolean = false,
               val crystalClear: Boolean = false,
               val crystalAmount: Float = 40f,
@@ -196,7 +198,7 @@ jobs:
               val smartVolumeAmount: Float = 45f,
               val headphoneCrossfeed: Boolean = false,
               val crossfeedAmount: Float = 35f,
-              val smartLimiter: Boolean = true,
+              val smartLimiter: Boolean = false,
               val limiterAmount: Float = 55f,
               val deepBass: Boolean = false,
               val deepBassAmount: Float = 30f
@@ -299,7 +301,7 @@ jobs:
                       // Apply Crystal tone shaping directly to Android's audio-session
                       // Equalizer as well as the PCM processor. This keeps the tonal
                       // effects audible even on devices that bypass custom PCM processing.
-                      val crystalEqOn = s.crystalClear || s.ultraTreble ||
+                      val crystalEqOn = s.crystalClear || s.ultraTreble || s.trebleBoostEnabled ||
                           s.vocalEnhancer || s.smartClarity
                       e.enabled = on || crystalEqOn
                       for (b in 0 until n) {
@@ -323,6 +325,9 @@ jobs:
                                   in 7001..12000 -> 2.2f * amount
                                   else -> 0f
                               }
+                          }
+                          if (s.trebleBoostEnabled && hz >= 5000) {
+                              db += 7.0f * (s.trebleBoostAmount.coerceIn(0f, 100f) / 100f)
                           }
                           if (s.ultraTreble && hz >= 5000) {
                               db += 5.0f * (s.trebleAmount.coerceIn(0f, 100f) / 100f)
@@ -460,7 +465,7 @@ jobs:
                       if (state.drivingMode) 0.78f else 1f
                   // Spatial modes are independent from Boom/EQ power. Intensity is
                   // their wet control; turning Boom Effect off must not disable 3D.
-                  val surroundWidth = if (state.surround3d) 0.95f * level else 0f
+                  val surroundWidth = if (state.surround3d) 1.45f * level else 0f
                   val speakerActive = state.speaker3d
                   val binauralActive = state.binaural3d && channels >= 2
                   val binauralAmount = if (binauralActive) 0.72f * level else 0f
@@ -473,6 +478,7 @@ jobs:
                   // Crystal controls deliberately do not depend on the master EQ power switch.
                   val crystal = if (state.crystalClear) state.crystalAmount.coerceIn(0f, 100f) / 100f else 0f
                   val ultra = if (state.ultraTreble) state.trebleAmount.coerceIn(0f, 100f) / 100f else 0f
+                  val trebleBoost = if (state.trebleBoostEnabled) state.trebleBoostAmount.coerceIn(0f, 100f) / 100f else 0f
                   val vocal = if (state.vocalEnhancer) state.vocalAmount.coerceIn(0f, 100f) / 100f else 0f
                   val dynamic = if (state.dynamicClarity) state.dynamicAmount.coerceIn(0f, 100f) / 100f else 0f
                   val smart = if (state.smartClarity) state.smartAmount.coerceIn(0f, 100f) / 100f else 0f
@@ -517,7 +523,7 @@ jobs:
                               state.treble.coerceIn(-100f,100f) / 100f * level * 0.55f else 0f
                           processed[c] = x + lowPass[c] * bassBoost +
                               (x - lowPass[c]) * (crystal * 0.22f + smartBoost) +
-                              (x - trebleLow[c]) * (ultra * 0.30f + trebleBoost) +
+                              (x - trebleLow[c]) * (ultra * 0.30f + trebleBoost * 0.55f) +
                               (vocalHigh[c] - vocalLow[c]) * (vocal * 0.28f)
                           if (deepBass > 0f) {
                               val low = lowPass[c]
@@ -561,13 +567,13 @@ jobs:
                               var right = mid - side
                               // 3D Surround has its own diffuse cross-channel reflection.
                               if (surroundWidth > 0f) {
-                                  left += delayedR * 0.18f * surroundWidth
-                                  right += delayedL * 0.18f * surroundWidth
+                                  left += delayedR * 0.34f * surroundWidth
+                                  right += delayedL * 0.34f * surroundWidth
                               }
 
                               // Single 3D Speakers mode: add stereo cross-reflections as one effect.
                               if (speakerActive) {
-                                  val amount = 0.34f * level
+                                  val amount = 0.72f * level
                                   left += delayedR * amount
                                   right += delayedL * amount
                               }
@@ -1805,12 +1811,21 @@ jobs:
                               Sound.set { it.copy(speaker3d = !it.speaker3d) }
                           }
                       }
-                      EffectTile("◉", "Binaural 3D", s.binaural3d, Color(0xFF36C6E8),
-                          Modifier.fillMaxWidth()) {
-                          Sound.set { it.copy(binaural3d = !it.binaural3d) }
+                      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              Column(Modifier.weight(1f)) {
+                                  Text("Treble Boost", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                  Text("تقویت فرکانس‌های زیر و جزئیات صدا", color = TextLo, fontSize = 10.sp)
+                              }
+                              Switch(checked = s.trebleBoostEnabled,
+                                  onCheckedChange = { v -> Sound.set { it.copy(trebleBoostEnabled = v) } })
+                          }
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              Slider(value = s.trebleBoostAmount, onValueChange = { v -> Sound.set { it.copy(trebleBoostAmount = v) } },
+                                  modifier = Modifier.weight(1f), valueRange = 0f..100f)
+                              Text("${s.trebleBoostAmount.toInt()}%", color = TextLo, fontSize = 11.sp)
+                          }
                       }
-                      Text("Binaural 3D: افکت فضایی مخصوص هدفون؛ با هدفون استریو بهتر شنیده می‌شود.",
-                          color = TextLo, fontSize = 10.sp)
                       Row(verticalAlignment = Alignment.CenterVertically) {
                           EffectIcon("▣", Color(0xFF13C49A))
                           Spacer(Modifier.width(8.dp))
@@ -1829,60 +1844,6 @@ jobs:
                       }
                   }
           
-                  Row(
-                      Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                          .background(Color(0xFF214767)).clickable { showEqualizer = true }.padding(12.dp),
-                      verticalAlignment = Alignment.CenterVertically
-                  ) {
-                      EffectIcon("☷", Color(0xFF31A9E9))
-                      Spacer(Modifier.width(10.dp))
-                      Column(Modifier.weight(1f)) {
-                          Text("Equalizer", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                          Text("پروفایل: ${s.eqPreset}", color = TextLo, fontSize = 11.sp)
-                      }
-                      Text("تنظیم", color = Color(0xFF69D8F2), fontSize = 13.sp)
-                  }
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                      EffectIcon("◔", Color(0xFF7440DF))
-                      Spacer(Modifier.width(8.dp))
-                      Text("Intensity", color = Color.White, fontSize = 14.sp)
-                      Slider(
-                          value = s.intensity,
-                          onValueChange = { v -> Sound.set { it.copy(intensity = v) } },
-                          modifier = Modifier.weight(1f).padding(start = 8.dp),
-                          valueRange = 0f..100f,
-                          colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFB8A0E9))
-                      )
-                  }
-
-                  Column(
-                      Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                          .background(Color(0xFF173B4C)).padding(14.dp),
-                      verticalArrangement = Arrangement.spacedBy(10.dp)
-                  ) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          Column(Modifier.weight(1f)) {
-                              Text("Audio Enhancement", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                              Text("افکت‌های مکمل؛ برای مقایسه، پردازش را خاموش و روشن کن.", color = TextLo, fontSize = 10.sp)
-                          }
-                          Switch(checked = s.enhancementsEnabled,
-                              onCheckedChange = { v -> Sound.set { it.copy(enhancementsEnabled = v) } })
-                      }
-                      EnhancementControl("Smart Volume", "متعادل‌سازی تدریجی بلندی آهنگ", s.smartVolume, s.smartVolumeAmount,
-                          { v -> Sound.set { it.copy(smartVolume = v) } },
-                          { v -> Sound.set { it.copy(smartVolumeAmount = v) } })
-                      EnhancementControl("Headphone Crossfeed", "ترکیب ملایم کانال‌های چپ و راست", s.headphoneCrossfeed, s.crossfeedAmount,
-                          { v -> Sound.set { it.copy(headphoneCrossfeed = v) } },
-                          { v -> Sound.set { it.copy(crossfeedAmount = v) } })
-                      EnhancementControl("Smart Limiter", "فقط هنگام نزدیک‌شدن صدا به اعوجاج، قله‌ها را مهار می‌کند", s.smartLimiter, s.limiterAmount,
-                          { v -> Sound.set { it.copy(smartLimiter = v) } },
-                          { v -> Sound.set { it.copy(limiterAmount = v) } })
-                      EnhancementControl("Deep Bass", "هارمونیک بیس با تقویت ملایم", s.deepBass, s.deepBassAmount,
-                          { v -> Sound.set { it.copy(deepBass = v) } },
-                          { v -> Sound.set { it.copy(deepBassAmount = v) } })
-                      Text("نکته: Smart Volume نرمال‌سازی مبتنی بر تحلیل کامل فایل نیست؛ سطح صدا را هنگام پخش به‌صورت پویا تنظیم می‌کند.",
-                          color = TextLo, fontSize = 10.sp)
-                  }
               }
 
               if (showEqualizer) {
@@ -2604,7 +2565,6 @@ jobs:
                               }
                               1 -> Studio(p, s, info)
                               4 -> CrystalAudioPage(p, s)
-                              6 -> NoiseShieldPage(p, s)
                               3 -> Column(
                                   Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                                       .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -2769,7 +2729,6 @@ jobs:
                               Triple("رانندگی", Icons.Rounded.DirectionsCar, 3),
                               Triple("علاقه‌مندی", Icons.Rounded.Favorite, 5),
                               Triple("Crystal", Icons.Rounded.MusicNote, 4),
-                              Triple("Noise Shield", Icons.Rounded.MusicNote, 6)
                           )
                           navItems.forEach { (label, navIcon, index) ->
                               val selected = page == index
