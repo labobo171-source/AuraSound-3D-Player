@@ -189,7 +189,16 @@ jobs:
               val palette: Int = 0,
               val noiseShield: Boolean = false,
               val noiseIntensity: Float = 22f,
-              val noiseType: Int = 1
+              val noiseType: Int = 1,
+              val enhancementsEnabled: Boolean = true,
+              val smartVolume: Boolean = false,
+              val smartVolumeAmount: Float = 45f,
+              val headphoneCrossfeed: Boolean = false,
+              val crossfeedAmount: Float = 35f,
+              val smartLimiter: Boolean = true,
+              val limiterAmount: Float = 55f,
+              val deepBass: Boolean = false,
+              val deepBassAmount: Float = 30f
           )
 
           data class EngineInfo(
@@ -366,6 +375,15 @@ jobs:
               private var delayIndex = 0
               private val speakerDelayMs = 6.5f
               private var speakerDelayRead = 0
+              private var crossDelayLeft = FloatArray(512)
+              private var crossDelayRight = FloatArray(512)
+              private var crossDelayIndex = 0
+              private var crossLowLeft = 0f
+              private var crossLowRight = 0f
+              private var smartVolumeEnvelope = 0f
+              private var smartVolumeGain = 1f
+              private var limiterEnvelope = 0f
+              private var limiterGain = 1f
 
               override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
                   val supportedEncoding = inputAudioFormat.encoding == AudioFormat.ENCODING_PCM_16BIT ||
@@ -379,6 +397,9 @@ jobs:
                   delayLeft = FloatArray(delayCapacity)
                   delayRight = FloatArray(delayCapacity)
                   delayIndex = 0
+                  crossDelayLeft = FloatArray(512)
+                  crossDelayRight = FloatArray(512)
+                  crossDelayIndex = 0
                   lowPass = FloatArray(channels)
                   trebleLow = FloatArray(channels)
                   vocalLow = FloatArray(channels)
@@ -399,6 +420,15 @@ jobs:
                   delayLeft.fill(0f)
                   delayRight.fill(0f)
                   delayIndex = 0
+                  crossDelayLeft.fill(0f)
+                  crossDelayRight.fill(0f)
+                  crossDelayIndex = 0
+                  crossLowLeft = 0f
+                  crossLowRight = 0f
+                  smartVolumeEnvelope = 0f
+                  smartVolumeGain = 1f
+                  limiterEnvelope = 0f
+                  limiterGain = 1f
               }
 
               override fun queueInput(inputBuffer: ByteBuffer) {
@@ -430,6 +460,11 @@ jobs:
                   val vocal = if (state.vocalEnhancer) state.vocalAmount.coerceIn(0f, 100f) / 100f else 0f
                   val dynamic = if (state.dynamicClarity) state.dynamicAmount.coerceIn(0f, 100f) / 100f else 0f
                   val smart = if (state.smartClarity) state.smartAmount.coerceIn(0f, 100f) / 100f else 0f
+                  val enhancementOn = state.enhancementsEnabled
+                  val smartVol = if (enhancementOn && state.smartVolume) state.smartVolumeAmount.coerceIn(0f, 100f) / 100f else 0f
+                  val crossfeed = if (enhancementOn && state.headphoneCrossfeed && channels >= 2) state.crossfeedAmount.coerceIn(0f, 100f) / 100f else 0f
+                  val limiter = if (enhancementOn && state.smartLimiter) state.limiterAmount.coerceIn(0f, 100f) / 100f else 0f
+                  val deepBass = if (enhancementOn && state.deepBass) state.deepBassAmount.coerceIn(0f, 100f) / 100f else 0f
                   val samples = FloatArray(channels)
                   val processed = FloatArray(channels)
 
@@ -441,6 +476,15 @@ jobs:
                           peak = maxOf(peak, abs(sample))
                       }
                       envelope += 0.025f * (peak - envelope)
+                      if (smartVol > 0f) {
+                          val coefficient = if (peak > smartVolumeEnvelope) 0.025f else 0.0007f
+                          smartVolumeEnvelope += coefficient * (peak - smartVolumeEnvelope)
+                          val wantedGain = (0.22f / (smartVolumeEnvelope + 0.018f)).coerceIn(0.78f, 1.65f)
+                          val blend = 0.0015f + smartVol * 0.004f
+                          smartVolumeGain += blend * (wantedGain - smartVolumeGain)
+                      } else {
+                          smartVolumeGain += 0.01f * (1f - smartVolumeGain)
+                      }
                       val smartBoost = smart * (1f - (envelope / 0.55f).coerceIn(0f, 1f)) * 0.18f
 
                       for (c in 0 until channels) {
@@ -459,9 +503,30 @@ jobs:
                               (x - lowPass[c]) * (crystal * 0.22f + smartBoost) +
                               (x - trebleLow[c]) * (ultra * 0.30f + trebleBoost) +
                               (vocalHigh[c] - vocalLow[c]) * (vocal * 0.28f)
+                          if (deepBass > 0f) {
+                              val low = lowPass[c]
+                              val secondHarmonic = low * abs(low)
+                              processed[c] += secondHarmonic * (0.22f * deepBass)
+                          }
+                          if (smartVol > 0f) processed[c] *= smartVolumeGain
                       }
 
                       if (channels >= 2) {
+                          if (crossfeed > 0f) {
+                              val delaySamples = (sampleRate * 0.00032f).roundToInt().coerceIn(1, crossDelayLeft.lastIndex)
+                              val readIndex = (crossDelayIndex - delaySamples + crossDelayLeft.size) % crossDelayLeft.size
+                              val delayedLeft = crossDelayLeft[readIndex]
+                              val delayedRight = crossDelayRight[readIndex]
+                              crossDelayLeft[crossDelayIndex] = processed[0]
+                              crossDelayRight[crossDelayIndex] = processed[1]
+                              crossDelayIndex = (crossDelayIndex + 1) % crossDelayLeft.size
+                              crossLowLeft += 0.075f * (delayedRight - crossLowLeft)
+                              crossLowRight += 0.075f * (delayedLeft - crossLowRight)
+                              val mix = 0.16f * crossfeed
+                              processed[0] += crossLowLeft * mix
+                              processed[1] += crossLowRight * mix
+                          }
+
                           // One stereo delay pair drives the single 3D Speakers effect.
                           // It creates a subtle cross-channel spatial reflection, not seven outputs.
                           val delaySamples = (sampleRate * speakerDelayMs / 1000f).roundToInt()
@@ -493,6 +558,19 @@ jobs:
                               processed[0] = left
                               processed[1] = right
                           }
+                      }
+
+                      if (limiter > 0f) {
+                          var limiterPeak = 0f
+                          for (c in 0 until channels) limiterPeak = maxOf(limiterPeak, abs(processed[c]))
+                          val attack = 0.35f + limiter * 0.35f
+                          val release = 0.0025f + (1f - limiter) * 0.002f
+                          val coefficient = if (limiterPeak > limiterEnvelope) attack else release
+                          limiterEnvelope += coefficient * (limiterPeak - limiterEnvelope)
+                          val ceiling = 0.94f - limiter * 0.08f
+                          val wantedGain = if (limiterEnvelope > ceiling) ceiling / limiterEnvelope else 1f
+                          limiterGain = if (wantedGain < limiterGain) wantedGain else limiterGain + 0.006f * (wantedGain - limiterGain)
+                          for (c in 0 until channels) processed[c] *= limiterGain
                       }
 
                       if (dynamic > 0f) {
@@ -1737,7 +1815,36 @@ jobs:
                       )
                   }
               }
-          
+
+                  Column(
+                      Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                          .background(Color(0xFF173B4C)).padding(14.dp),
+                      verticalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
+                          Column(Modifier.weight(1f)) {
+                              Text("Audio Enhancement", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                              Text("افکت‌های مکمل؛ برای مقایسه، پردازش را خاموش و روشن کن.", color = TextLo, fontSize = 10.sp)
+                          }
+                          Switch(checked = s.enhancementsEnabled,
+                              onCheckedChange = { v -> Sound.set { it.copy(enhancementsEnabled = v) } })
+                      }
+                      EnhancementControl("Smart Volume", "متعادل‌سازی تدریجی بلندی آهنگ", s.smartVolume, s.smartVolumeAmount,
+                          { v -> Sound.set { it.copy(smartVolume = v) } },
+                          { v -> Sound.set { it.copy(smartVolumeAmount = v) } })
+                      EnhancementControl("Headphone Crossfeed", "ترکیب ملایم کانال‌های چپ و راست", s.headphoneCrossfeed, s.crossfeedAmount,
+                          { v -> Sound.set { it.copy(headphoneCrossfeed = v) } },
+                          { v -> Sound.set { it.copy(crossfeedAmount = v) } })
+                      EnhancementControl("Smart Limiter", "کنترل قله‌های صدا و کاهش کلیپینگ", s.smartLimiter, s.limiterAmount,
+                          { v -> Sound.set { it.copy(smartLimiter = v) } },
+                          { v -> Sound.set { it.copy(limiterAmount = v) } })
+                      EnhancementControl("Deep Bass", "هارمونیک بیس با تقویت ملایم", s.deepBass, s.deepBassAmount,
+                          { v -> Sound.set { it.copy(deepBass = v) } },
+                          { v -> Sound.set { it.copy(deepBassAmount = v) } })
+                      Text("نکته: Smart Volume نرمال‌سازی مبتنی بر تحلیل کامل فایل نیست؛ سطح صدا را هنگام پخش به‌صورت پویا تنظیم می‌کند.",
+                          color = TextLo, fontSize = 10.sp)
+                  }
+
               if (showEqualizer) {
                   EqualizerDialog(
                       selected = s.eqPreset,
@@ -1764,6 +1871,29 @@ jobs:
               }
           }
           
+
+          @Composable
+          private fun EnhancementControl(
+              title: String, description: String, enabled: Boolean, amount: Float,
+              onEnabled: (Boolean) -> Unit, onAmount: (Float) -> Unit
+          ) {
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      Column(Modifier.weight(1f)) {
+                          Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                          Text(description, color = TextLo, fontSize = 10.sp)
+                      }
+                      Switch(checked = enabled, onCheckedChange = onEnabled)
+                  }
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      Slider(value = amount.coerceIn(0f, 100f), onValueChange = onAmount,
+                          modifier = Modifier.weight(1f), valueRange = 0f..100f,
+                          colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFF55D6C2)))
+                      Text("${amount.roundToInt()}%", color = TextLo, fontSize = 10.sp)
+                  }
+              }
+          }
+
           @Composable
           private fun EffectIcon(symbol: String, color: Color) {
               Box(
