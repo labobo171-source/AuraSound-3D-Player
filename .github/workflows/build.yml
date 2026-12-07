@@ -168,6 +168,7 @@ jobs:
               val eqPreset: String = "Auto",
               val surround3d: Boolean = false,
               val speaker3d: Boolean = false,
+              val binaural3d: Boolean = false,
               val intensity: Float = 55f,
               val drivingMode: Boolean = false,
               val crystalClear: Boolean = false,
@@ -380,6 +381,11 @@ jobs:
               private var crossDelayIndex = 0
               private var crossLowLeft = 0f
               private var crossLowRight = 0f
+              private var binauralDelayLeft = FloatArray(1024)
+              private var binauralDelayRight = FloatArray(1024)
+              private var binauralDelayIndex = 0
+              private var binauralLowLeft = 0f
+              private var binauralLowRight = 0f
               private var smartVolumeEnvelope = 0f
               private var smartVolumeGain = 1f
               private var limiterEnvelope = 0f
@@ -400,6 +406,9 @@ jobs:
                   crossDelayLeft = FloatArray(512)
                   crossDelayRight = FloatArray(512)
                   crossDelayIndex = 0
+                  binauralDelayLeft = FloatArray(1024)
+                  binauralDelayRight = FloatArray(1024)
+                  binauralDelayIndex = 0
                   lowPass = FloatArray(channels)
                   trebleLow = FloatArray(channels)
                   vocalLow = FloatArray(channels)
@@ -425,6 +434,11 @@ jobs:
                   crossDelayIndex = 0
                   crossLowLeft = 0f
                   crossLowRight = 0f
+                  binauralDelayLeft.fill(0f)
+                  binauralDelayRight.fill(0f)
+                  binauralDelayIndex = 0
+                  binauralLowLeft = 0f
+                  binauralLowRight = 0f
                   smartVolumeEnvelope = 0f
                   smartVolumeGain = 1f
                   limiterEnvelope = 0f
@@ -448,11 +462,13 @@ jobs:
                   // their wet control; turning Boom Effect off must not disable 3D.
                   val surroundWidth = if (state.surround3d) 0.95f * level else 0f
                   val speakerActive = state.speaker3d
+                  val binauralActive = state.binaural3d && channels >= 2
+                  val binauralAmount = if (binauralActive) 0.72f * level else 0f
                   val crystalWidth = if (state.stereoWidthEnabled) {
                       0.65f * state.stereoWidth.coerceIn(0f, 100f) / 100f
                   } else 0f
                   val width = 1f + surroundWidth + crystalWidth
-                  val spatialActive = surroundWidth > 0f || speakerActive
+                  val spatialActive = surroundWidth > 0f || speakerActive || binauralActive
 
                   // Crystal controls deliberately do not depend on the master EQ power switch.
                   val crystal = if (state.crystalClear) state.crystalAmount.coerceIn(0f, 100f) / 100f else 0f
@@ -479,8 +495,8 @@ jobs:
                       if (smartVol > 0f) {
                           val coefficient = if (peak > smartVolumeEnvelope) 0.025f else 0.0007f
                           smartVolumeEnvelope += coefficient * (peak - smartVolumeEnvelope)
-                          val wantedGain = (0.22f / (smartVolumeEnvelope + 0.018f)).coerceIn(0.78f, 1.65f)
-                          val blend = 0.0015f + smartVol * 0.004f
+                          val wantedGain = (0.30f / (smartVolumeEnvelope + 0.018f)).coerceIn(0.72f, 1.85f)
+                          val blend = 0.003f + smartVol * 0.009f
                           smartVolumeGain += blend * (wantedGain - smartVolumeGain)
                       } else {
                           smartVolumeGain += 0.01f * (1f - smartVolumeGain)
@@ -506,7 +522,7 @@ jobs:
                           if (deepBass > 0f) {
                               val low = lowPass[c]
                               val secondHarmonic = low * abs(low)
-                              processed[c] += secondHarmonic * (0.22f * deepBass)
+                              processed[c] += secondHarmonic * (0.40f * deepBass)
                           }
                           if (smartVol > 0f) processed[c] *= smartVolumeGain
                       }
@@ -522,7 +538,7 @@ jobs:
                               crossDelayIndex = (crossDelayIndex + 1) % crossDelayLeft.size
                               crossLowLeft += 0.075f * (delayedRight - crossLowLeft)
                               crossLowRight += 0.075f * (delayedLeft - crossLowRight)
-                              val mix = 0.16f * crossfeed
+                              val mix = 0.28f * crossfeed
                               processed[0] += crossLowLeft * mix
                               processed[1] += crossLowRight * mix
                           }
@@ -554,6 +570,24 @@ jobs:
                                   val amount = 0.34f * level
                                   left += delayedR * amount
                                   right += delayedL * amount
+                              }
+                              if (binauralActive) {
+                                  // HRTF-like headphone spatialization approximation.
+                                  val itdSamples = (sampleRate * 0.00062f).roundToInt()
+                                      .coerceIn(1, binauralDelayLeft.lastIndex)
+                                  val read = (binauralDelayIndex - itdSamples + binauralDelayLeft.size) % binauralDelayLeft.size
+                                  val earLeft = binauralDelayLeft[read]
+                                  val earRight = binauralDelayRight[read]
+                                  binauralDelayLeft[binauralDelayIndex] = left
+                                  binauralDelayRight[binauralDelayIndex] = right
+                                  binauralDelayIndex = (binauralDelayIndex + 1) % binauralDelayLeft.size
+                                  binauralLowLeft += 0.11f * (earRight - binauralLowLeft)
+                                  binauralLowRight += 0.11f * (earLeft - binauralLowRight)
+                                  val midB = (left + right) * 0.5f
+                                  val sideB = (left - right) * 0.5f
+                                  val widen = 1f + 0.28f * binauralAmount
+                                  left = midB + sideB * widen + binauralLowLeft * (0.30f * binauralAmount)
+                                  right = midB - sideB * widen + binauralLowRight * (0.30f * binauralAmount)
                               }
                               processed[0] = left
                               processed[1] = right
@@ -1771,6 +1805,12 @@ jobs:
                               Sound.set { it.copy(speaker3d = !it.speaker3d) }
                           }
                       }
+                      EffectTile("◉", "Binaural 3D", s.binaural3d, Color(0xFF36C6E8),
+                          Modifier.fillMaxWidth()) {
+                          Sound.set { it.copy(binaural3d = !it.binaural3d) }
+                      }
+                      Text("Binaural 3D: افکت فضایی مخصوص هدفون؛ با هدفون استریو بهتر شنیده می‌شود.",
+                          color = TextLo, fontSize = 10.sp)
                       Row(verticalAlignment = Alignment.CenterVertically) {
                           EffectIcon("▣", Color(0xFF13C49A))
                           Spacer(Modifier.width(8.dp))
@@ -1835,7 +1875,7 @@ jobs:
                       EnhancementControl("Headphone Crossfeed", "ترکیب ملایم کانال‌های چپ و راست", s.headphoneCrossfeed, s.crossfeedAmount,
                           { v -> Sound.set { it.copy(headphoneCrossfeed = v) } },
                           { v -> Sound.set { it.copy(crossfeedAmount = v) } })
-                      EnhancementControl("Smart Limiter", "کنترل قله‌های صدا و کاهش کلیپینگ", s.smartLimiter, s.limiterAmount,
+                      EnhancementControl("Smart Limiter", "فقط هنگام نزدیک‌شدن صدا به اعوجاج، قله‌ها را مهار می‌کند", s.smartLimiter, s.limiterAmount,
                           { v -> Sound.set { it.copy(smartLimiter = v) } },
                           { v -> Sound.set { it.copy(limiterAmount = v) } })
                       EnhancementControl("Deep Bass", "هارمونیک بیس با تقویت ملایم", s.deepBass, s.deepBassAmount,
