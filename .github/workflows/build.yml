@@ -168,7 +168,6 @@ jobs:
               val eqPreset: String = "Auto",
               val surround3d: Boolean = false,
               val speaker3d: Boolean = false,
-              val speakerLayout: List<Boolean> = List(7) { true },
               val intensity: Float = 55f,
               val drivingMode: Boolean = false,
               val crystalClear: Boolean = false,
@@ -365,10 +364,8 @@ jobs:
               private var delayLeft = FloatArray(4800)
               private var delayRight = FloatArray(4800)
               private var delayIndex = 0
-              private val speakerDelayMs = floatArrayOf(2.7f, 3.9f, 5.4f, 6.8f, 8.6f, 10.2f, 12.4f)
-              private val speakerDelayRead = IntArray(7)
-              private val speakerPans = floatArrayOf(-0.82f, 0.82f, -1.0f, 1.0f, -0.68f, 0.68f, 0.0f)
-              private val speakerGains = floatArrayOf(0.52f, 0.52f, 0.48f, 0.48f, 0.46f, 0.46f, 0.42f)
+              private val speakerDelayMs = 6.5f
+              private var speakerDelayRead = 0
 
               override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
                   val supportedEncoding = inputAudioFormat.encoding == AudioFormat.ENCODING_PCM_16BIT ||
@@ -420,14 +417,12 @@ jobs:
                   // Spatial modes are independent from Boom/EQ power. Intensity is
                   // their wet control; turning Boom Effect off must not disable 3D.
                   val surroundWidth = if (state.surround3d) 0.95f * level else 0f
-                  val speakerEnabled = if (state.speakerLayout.size >= 7)
-                      state.speakerLayout.take(7) else List(7) { state.speakerLayout.getOrElse(it) { true } }
-                  val activeSpeakers = if (state.speaker3d) speakerEnabled.count { it } else 0
+                  val speakerActive = state.speaker3d
                   val crystalWidth = if (state.stereoWidthEnabled) {
                       0.65f * state.stereoWidth.coerceIn(0f, 100f) / 100f
                   } else 0f
                   val width = 1f + surroundWidth + crystalWidth
-                  val spatialActive = surroundWidth > 0f || activeSpeakers > 0
+                  val spatialActive = surroundWidth > 0f || speakerActive
 
                   // Crystal controls deliberately do not depend on the master EQ power switch.
                   val crystal = if (state.crystalClear) state.crystalAmount.coerceIn(0f, 100f) / 100f else 0f
@@ -467,16 +462,13 @@ jobs:
                       }
 
                       if (channels >= 2) {
-                          // A shared stereo delay ring feeds seven independently selectable
-                          // virtual speaker paths. Every layout switch controls its own path.
-                          // These are binaural-style stereo reflections, not discrete hardware outputs.
-                          for (i in 0 until 7) {
-                              val delaySamples = (sampleRate * speakerDelayMs[i] / 1000f).roundToInt()
-                                  .coerceIn(1, delayLeft.lastIndex)
-                              speakerDelayRead[i] = (delayIndex - delaySamples + delayLeft.size) % delayLeft.size
-                          }
-                          val delayedL = delayLeft[speakerDelayRead[2]]
-                          val delayedR = delayRight[speakerDelayRead[3]]
+                          // One stereo delay pair drives the single 3D Speakers effect.
+                          // It creates a subtle cross-channel spatial reflection, not seven outputs.
+                          val delaySamples = (sampleRate * speakerDelayMs / 1000f).roundToInt()
+                              .coerceIn(1, delayLeft.lastIndex)
+                          speakerDelayRead = (delayIndex - delaySamples + delayLeft.size) % delayLeft.size
+                          val delayedL = delayLeft[speakerDelayRead]
+                          val delayedR = delayRight[speakerDelayRead]
                           delayLeft[delayIndex] = processed[0]
                           delayRight[delayIndex] = processed[1]
                           delayIndex = (delayIndex + 1) % delayLeft.size
@@ -484,42 +476,19 @@ jobs:
                           if (crystalWidth > 0f || spatialActive) {
                               val mid = (processed[0] + processed[1]) * 0.5f
                               val side = (processed[0] - processed[1]) * 0.5f * width
-                              // When virtual speakers are active, do not leave the original
-                              // stereo signal underneath them: that dry path made Mute ineffective.
-                              var left = if (activeSpeakers > 0) 0f else mid + side
-                              var right = if (activeSpeakers > 0) 0f else mid - side
+                              var left = mid + side
+                              var right = mid - side
                               // 3D Surround has its own diffuse cross-channel reflection.
                               if (surroundWidth > 0f) {
                                   left += delayedR * 0.18f * surroundWidth
                                   right += delayedL * 0.18f * surroundWidth
                               }
 
-                              // Seven separately switched virtual positions:
-                              // front L/R, side L/R, rear L/R and a centered low-frequency sub layer.
-                              // Different tap times and stereo feeds make each switch audibly distinct.
-                              if (activeSpeakers > 0) {
-                                  val norm = 1f / kotlin.math.sqrt(activeSpeakers.toFloat())
-                                  for (i in 0 until 7) {
-                                      if (!speakerEnabled[i]) continue
-                                      val tap = speakerDelayRead[i]
-                                      val tapL = delayLeft[tap]
-                                      val tapR = delayRight[tap]
-                                      val mono = when (i) {
-                                          0 -> tapL * 0.82f + tapR * 0.18f
-                                          1 -> tapR * 0.82f + tapL * 0.18f
-                                          2 -> tapL * 0.42f + tapR * 0.58f
-                                          3 -> tapR * 0.42f + tapL * 0.58f
-                                          4 -> tapL * 0.28f + tapR * 0.72f
-                                          5 -> tapR * 0.28f + tapL * 0.72f
-                                          else -> (lowPass[0] + lowPass[1]) * 0.5f
-                                      }
-                                      val pan = speakerPans[i]
-                                      val leftPan = kotlin.math.sqrt((1f - pan) * 0.5f)
-                                      val rightPan = kotlin.math.sqrt((1f + pan) * 0.5f)
-                                      val amount = speakerGains[i] * level * norm * 1.6f
-                                      left += mono * amount * leftPan
-                                      right += mono * amount * rightPan
-                                  }
+                              // Single 3D Speakers mode: add stereo cross-reflections as one effect.
+                              if (speakerActive) {
+                                  val amount = 0.34f * level
+                                  left += delayedR * amount
+                                  right += delayedL * amount
                               }
                               processed[0] = left
                               processed[1] = right
@@ -1675,12 +1644,7 @@ jobs:
           
           @Composable
           fun Studio(p: Pal, s: SoundState, info: EngineInfo) {
-              var showSpeakers by remember { mutableStateOf(false) }
               var showEqualizer by remember { mutableStateOf(false) }
-              val speakerCount = 7
-              val enabled = s.speakerLayout.take(speakerCount).let { list ->
-                  if (list.size == speakerCount) list else List(speakerCount) { true }
-              }
               Column(
                   Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                       .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -1726,14 +1690,7 @@ jobs:
                           }
                           EffectTile("◖))", "3D Speakers", s.speaker3d, Color(0xFFB99A31),
                               Modifier.weight(1f)) {
-                              // First tap enables the effect and opens its layout.
-                              // Tapping again turns it off without reopening the dialog.
-                              if (s.speaker3d) {
-                                  Sound.set { it.copy(speaker3d = false) }
-                              } else {
-                                  Sound.set { it.copy(speaker3d = true) }
-                                  showSpeakers = true
-                              }
+                              Sound.set { it.copy(speaker3d = !it.speaker3d) }
                           }
                       }
                       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1803,20 +1760,6 @@ jobs:
                       } },
                       onReset = { Sound.set { it.copy(eqPreset = "Auto", bands = List(8) { 0f }, bass = 0f, treble = 0f) } },
                       onDone = { showEqualizer = false }
-                  )
-              }
-              if (showSpeakers) {
-                  SpeakerLayoutDialog(
-                      selected = enabled,
-                      onToggle = { index ->
-                          val updated = enabled.toMutableList()
-                          updated[index] = !updated[index]
-                          Sound.set { it.copy(speakerLayout = updated, speaker3d = updated.any { active -> active }) }
-                      },
-                      onReset = {
-                          Sound.set { it.copy(speakerLayout = List(speakerCount) { true }, speaker3d = true) }
-                      },
-                      onDone = { showSpeakers = false }
                   )
               }
           }
@@ -1920,127 +1863,6 @@ jobs:
               )
           }
 
-          @Composable
-          private fun SpeakerLayoutDialog(
-              selected: List<Boolean>,
-              onToggle: (Int) -> Unit,
-              onReset: () -> Unit,
-              onDone: () -> Unit
-          ) {
-              androidx.compose.ui.window.Dialog(
-                  onDismissRequest = onDone,
-                  properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-              ) {
-                  Column(
-                      Modifier.fillMaxWidth(0.91f).fillMaxHeight(0.82f)
-                          .clip(RoundedCornerShape(3.dp)).background(Color(0xFF0C2030))
-                  ) {
-                      Box(
-                          Modifier.fillMaxWidth().height(68.dp).background(Color(0xFF183B52)),
-                          contentAlignment = Alignment.Center
-                      ) {
-                          Text("3D Speakers Controls", color = Color.White, fontSize = 21.sp)
-                      }
-                      Box(
-                          Modifier.fillMaxWidth().padding(top = 18.dp),
-                          contentAlignment = Alignment.Center
-                      ) {
-                          Text("Tap on the speaker to turn it On/Off", color = Color.White, fontSize = 14.sp)
-                      }
-                      BoxWithConstraints(
-                          Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp)
-                      ) {
-                          val w = maxWidth
-                          val h = maxHeight
-                          Canvas(Modifier.fillMaxSize()) {
-                              val cx = size.width / 2f
-                              val cy = size.height * 0.52f
-                              val pts = listOf(
-                                  Offset(size.width * 0.25f, size.height * 0.24f),
-                                  Offset(size.width * 0.75f, size.height * 0.24f),
-                                  Offset(size.width * 0.09f, size.height * 0.52f),
-                                  Offset(size.width * 0.91f, size.height * 0.52f),
-                                  Offset(size.width * 0.20f, size.height * 0.77f),
-                                  Offset(size.width * 0.80f, size.height * 0.77f),
-                                  Offset(size.width * 0.50f, size.height * 0.91f)
-                              )
-                              pts.forEach { point ->
-                                  drawLine(Color(0xFFB7D1DF).copy(alpha = 0.72f), Offset(cx, cy), point,
-                                      strokeWidth = 1.dp.toPx())
-                              }
-                          }
-                          SpeakerUnit(0, selected.getOrElse(0) { true }, Modifier.align(Alignment.TopStart)
-                              .offset(x = w * 0.12f, y = h * 0.15f).size(82.dp), onToggle)
-                          SpeakerUnit(1, selected.getOrElse(1) { true }, Modifier.align(Alignment.TopStart)
-                              .offset(x = w * 0.62f, y = h * 0.15f).size(82.dp), onToggle)
-                          SpeakerUnit(2, selected.getOrElse(2) { true }, Modifier.align(Alignment.TopStart)
-                              .offset(x = w * 0.00f, y = h * 0.43f).size(64.dp), onToggle)
-                          SpeakerUnit(3, selected.getOrElse(3) { true }, Modifier.align(Alignment.TopStart)
-                              .offset(x = w * 0.82f, y = h * 0.43f).size(64.dp), onToggle)
-                          SpeakerUnit(4, selected.getOrElse(4) { true }, Modifier.align(Alignment.TopStart)
-                              .offset(x = w * 0.08f, y = h * 0.67f).size(82.dp), onToggle)
-                          SpeakerUnit(5, selected.getOrElse(5) { true }, Modifier.align(Alignment.TopStart)
-                              .offset(x = w * 0.66f, y = h * 0.67f).size(82.dp), onToggle)
-                          SpeakerUnit(6, selected.getOrElse(6) { true }, Modifier.align(Alignment.BottomCenter)
-                              .offset(y = (-h * 0.01f)).size(104.dp), onToggle)
-                          Box(
-                              Modifier.align(Alignment.Center).size(88.dp).clip(CircleShape)
-                                  .background(Brush.radialGradient(listOf(Color(0xFFB8C6CC), Color(0xFF354D5B), Color(0xFF172A35))))
-                                  .border(3.dp, Color(0xFF9CB5C1), CircleShape),
-                              contentAlignment = Alignment.Center
-                          ) {
-                              Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFF344D5A))
-                                  .border(5.dp, Color(0xFF28C7DA), CircleShape), contentAlignment = Alignment.Center) {
-                                  Box(Modifier.size(24.dp).clip(CircleShape).background(Color(0xFF172B37)))
-                              }
-                          }
-                      }
-                      Row(
-                          Modifier.fillMaxWidth().height(70.dp).background(Color(0xFF183B52))
-                              .padding(horizontal = 26.dp),
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.End
-                      ) {
-                          TextButton(onClick = onReset) { Text("RESET", color = Color(0xFF26C7D9), fontSize = 15.sp) }
-                          Spacer(Modifier.width(14.dp))
-                          TextButton(onClick = onDone) { Text("DONE", color = Color(0xFF26C7D9), fontSize = 15.sp) }
-                      }
-                  }
-              }
-          }
-          
-          @Composable
-          private fun SpeakerUnit(index: Int, active: Boolean, modifier: Modifier, onToggle: (Int) -> Unit) {
-              Box(
-                  modifier.clip(CircleShape).clickable { onToggle(index) },
-                  contentAlignment = Alignment.Center
-              ) {
-                  Canvas(Modifier.fillMaxSize()) {
-                      val center = Offset(size.width / 2f, size.height / 2f)
-                      val r = size.minDimension * 0.46f
-                      drawCircle(
-                          Brush.radialGradient(
-                              listOf(Color(0xFFF7FAFC), Color(0xFFB7C2C9), Color(0xFF56636B)),
-                              center, r
-                          ), r, center
-                      )
-                      drawCircle(Color(0xFF1A2228), r * 0.76f, center)
-                      drawCircle(Color(0xFF87949B), r * 0.68f, center, style = Stroke(r * 0.055f))
-                      drawCircle(Color(0xFF11191F), r * 0.56f, center)
-                      drawCircle(Color(0xFF34434B), r * 0.34f, center)
-                      drawCircle(Color(0xFF0A1117), r * 0.20f, center)
-                      if (!active) {
-                          drawCircle(Color(0xFF07131E).copy(alpha = 0.62f), r, center)
-                          drawLine(Color(0xFFFF6572), Offset(center.x-r*0.42f, center.y-r*0.42f),
-                              Offset(center.x+r*0.42f, center.y+r*0.42f), r*0.07f)
-                      } else {
-                          drawCircle(Color(0xFFB7D8E5).copy(alpha = 0.7f), r * 0.025f,
-                              Offset(center.x-r*0.45f, center.y-r*0.45f))
-                      }
-                  }
-              }
-          }
-          
           EOF
           cat > app/src/main/java/ir/player/music/MainActivity.kt <<'EOF'
           package ir.player.music
