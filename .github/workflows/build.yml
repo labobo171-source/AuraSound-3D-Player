@@ -1854,7 +1854,6 @@ jobs:
                           colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFB8A0E9))
                       )
                   }
-              }
 
                   Column(
                       Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
@@ -1884,6 +1883,7 @@ jobs:
                       Text("نکته: Smart Volume نرمال‌سازی مبتنی بر تحلیل کامل فایل نیست؛ سطح صدا را هنگام پخش به‌صورت پویا تنظیم می‌کند.",
                           color = TextLo, fontSize = 10.sp)
                   }
+              }
 
               if (showEqualizer) {
                   EqualizerDialog(
