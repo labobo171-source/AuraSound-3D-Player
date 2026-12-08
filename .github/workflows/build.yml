@@ -816,14 +816,18 @@ jobs:
           )
           
           val PALETTES = listOf(
-              Pal("بهار", Color(0xFF16A34A), Color(0xFF38BDF8), Color(0xFFF472B6),
-                  Color(0xFF07060F), Color(0xFF170D33), Color(0xFF0A1030)),
-              Pal("تابستان", Color(0xFFFACC15), Color(0xFF06B6D4), Color(0xFFFB923C),
-                  Color(0xFF05080A), Color(0xFF0B1C13), Color(0xFF06131C)),
-              Pal("پاییز", Color(0xFFD97706), Color(0xFFB45309), Color(0xFFDC2626),
-                  Color(0xFF0A0505), Color(0xFF26110A), Color(0xFF1A0616)),
-              Pal("زمستان", Color(0xFF60A5FA), Color(0xFF67E8F9), Color(0xFF818CF8),
-                  Color(0xFF04070E), Color(0xFF0A1533), Color(0xFF071026))
+              Pal("فناوری", Color(0xFF08C9FF), Color(0xFF246BFF), Color(0xFFD946EF),
+                  Color(0xFF020817), Color(0xFF071A3D), Color(0xFF10052E)),
+              Pal("طبیعت", Color(0xFF22C55E), Color(0xFF34D399), Color(0xFFB7F7D4),
+                  Color(0xFF03150F), Color(0xFF073B2B), Color(0xFF102B31)),
+              Pal("طلایی", Color(0xFFFFD34E), Color(0xFFE6A817), Color(0xFFFFF0B0),
+                  Color(0xFF080603), Color(0xFF211505), Color(0xFF100B04)),
+              Pal("نئون", Color(0xFFB026FF), Color(0xFF4F46E5), Color(0xFFFF4FD8),
+                  Color(0xFF090014), Color(0xFF21003D), Color(0xFF080B2A)),
+              Pal("پاییز", Color(0xFFFF8A24), Color(0xFFE34B18), Color(0xFFFFC45B),
+                  Color(0xFF1B0803), Color(0xFF4A1A08), Color(0xFF240A12)),
+              Pal("زمستان", Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFFE0F2FE),
+                  Color(0xFF031329), Color(0xFF082B58), Color(0xFF071A3C))
           )
           
           val TextHi = Color(0xFFF3EFE9)
@@ -897,12 +901,12 @@ jobs:
                           random.nextFloat() * 2f * PI.toFloat())
                   }
               }
-              if (!motion) return
+              if (!motion || season !in 4..5) return
               Canvas(modifier) {
                   val w = size.width
                   val h = size.height
                   val t = phase
-                  when (season.coerceIn(0, 3)) {
+                  when (season) {
                       0 -> { // Spring: blossoms opening and a few drifting petals
                           particles.take(18).forEachIndexed { i, item ->
                               val x = item[0] * w
@@ -942,7 +946,7 @@ jobs:
                               drawCircle(Color(0xFFFFE9A8).copy(alpha = 0.30f), radius = item[2], center = Offset(x, y))
                           }
                       }
-                      2 -> { // Autumn: falling, gently rotating leaves
+                      4 -> { // Autumn: falling, gently rotating leaves
                           particles.take(38).forEachIndexed { i, item ->
                               val fall = (item[1] + t * (0.42f + item[2] * 0.06f)) % 1.08f
                               val x = (item[0] * w + sin(fall * 7f + item[3]) * w * 0.055f +
@@ -963,7 +967,7 @@ jobs:
                               }
                           }
                       }
-                      else -> { // Winter: softly falling snow
+                      5 -> { // Winter: softly falling snow
                           particles.forEachIndexed { i, item ->
                               val fall = (item[1] + t * (0.48f + item[2] * 0.10f)) % 1.04f
                               val x = (item[0] * w + sin(t * 2f * PI.toFloat() * 1.4f + item[3]) * (8f + item[2] * 5f) +
@@ -1160,14 +1164,18 @@ jobs:
           )
           
           val PALETTES = listOf(
-              Pal("بهار", Color(0xFF16A34A), Color(0xFF38BDF8), Color(0xFFF472B6),
-                  Color(0xFF07060F), Color(0xFF170D33), Color(0xFF0A1030)),
-              Pal("تابستان", Color(0xFFFACC15), Color(0xFF06B6D4), Color(0xFFFB923C),
-                  Color(0xFF05080A), Color(0xFF0B1C13), Color(0xFF06131C)),
-              Pal("پاییز", Color(0xFFD97706), Color(0xFFB45309), Color(0xFFDC2626),
-                  Color(0xFF0A0505), Color(0xFF26110A), Color(0xFF1A0616)),
-              Pal("زمستان", Color(0xFF60A5FA), Color(0xFF67E8F9), Color(0xFF818CF8),
-                  Color(0xFF04070E), Color(0xFF0A1533), Color(0xFF071026))
+              Pal("فناوری", Color(0xFF08C9FF), Color(0xFF246BFF), Color(0xFFD946EF),
+                  Color(0xFF020817), Color(0xFF071A3D), Color(0xFF10052E)),
+              Pal("طبیعت", Color(0xFF22C55E), Color(0xFF34D399), Color(0xFFB7F7D4),
+                  Color(0xFF03150F), Color(0xFF073B2B), Color(0xFF102B31)),
+              Pal("طلایی", Color(0xFFFFD34E), Color(0xFFE6A817), Color(0xFFFFF0B0),
+                  Color(0xFF080603), Color(0xFF211505), Color(0xFF100B04)),
+              Pal("نئون", Color(0xFFB026FF), Color(0xFF4F46E5), Color(0xFFFF4FD8),
+                  Color(0xFF090014), Color(0xFF21003D), Color(0xFF080B2A)),
+              Pal("پاییز", Color(0xFFFF8A24), Color(0xFFE34B18), Color(0xFFFFC45B),
+                  Color(0xFF1B0803), Color(0xFF4A1A08), Color(0xFF240A12)),
+              Pal("زمستان", Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFFE0F2FE),
+                  Color(0xFF031329), Color(0xFF082B58), Color(0xFF071A3C))
           )
           
           val TextHi = Color(0xFFF3EFE9)
@@ -2303,6 +2311,10 @@ jobs:
               var songs by remember { mutableStateOf(emptyList<Song>()) }
                       val prefs = remember { ctx.getSharedPreferences("aurasound_library", Context.MODE_PRIVATE) }
                       var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()) }
+                      LaunchedEffect(Unit) {
+                          val savedTheme = prefs.getInt("selected_theme", s.palette).coerceIn(0, PALETTES.size - 1)
+                          if (savedTheme != s.palette) Sound.set { it.copy(palette = savedTheme) }
+                      }
                       fun toggleFavorite(song: Song) {
                           favorites = if (song.id.toString() in favorites) favorites - song.id.toString() else favorites + song.id.toString()
                           prefs.edit().putStringSet("favorites", favorites).apply()
@@ -2526,9 +2538,20 @@ jobs:
                                               colors = SwitchDefaults.colors(checkedThumbColor = p.b,
                                                   checkedTrackColor = p.a.copy(alpha = 0.5f)))
                                       }
-                                      Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                          listOf("بهار", "تابستان", "پاییز", "زمستان").forEachIndexed { season, title ->
-                                              Chip(if (s.palette == season) "$title ✓" else title, p.a) { Sound.set { it.copy(palette = season) } }
+                                      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                          listOf(listOf(0, 1, 2), listOf(3, 4, 5)).forEach { themeRow ->
+                                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                  themeRow.forEach { themeIndex ->
+                                                      val themeName = PALETTES[themeIndex].name
+                                                      Box(Modifier.weight(1f)) {
+                                                          Chip(if (s.palette == themeIndex) "$themeName ✓" else themeName,
+                                                              PALETTES[themeIndex].a) {
+                                                              Sound.set { it.copy(palette = themeIndex) }
+                                                              prefs.edit().putInt("selected_theme", themeIndex).apply()
+                                                          }
+                                                      }
+                                                  }
+                                              }
                                           }
                                       }
                                       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
