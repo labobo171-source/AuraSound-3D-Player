@@ -2563,6 +2563,7 @@ jobs:
                           }
                           try { ctx.startActivity(Intent.createChooser(send, "اشتراک‌گذاری آهنگ")) } catch (_: Throwable) { }
                       }
+              var showThemePicker by remember { mutableStateOf(false) }
               var query by remember { mutableStateOf("") }
               // Default library and playback queue order: newest added songs first.
               var sort by remember { mutableStateOf(3) }
@@ -2720,7 +2721,9 @@ jobs:
                                   verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                       Box(Modifier.clip(RoundedCornerShape(50)).background(Brush.linearGradient(listOf(p.a,p.b)))
-                                          .border(1.dp,Color.White.copy(alpha=.65f),RoundedCornerShape(50)).padding(horizontal=13.dp,vertical=5.dp)) {
+                                          .border(1.dp,Color.White.copy(alpha=.65f),RoundedCornerShape(50))
+                                          .clickable { showThemePicker = true }
+                                          .padding(horizontal=13.dp,vertical=5.dp)) {
                                           Text(PALETTES[s.palette.coerceIn(0,PALETTES.lastIndex)].name,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold)
                                       }
                                       Spacer(Modifier.weight(1f))
@@ -2978,6 +2981,44 @@ jobs:
                               Text("بازگردانی", color = TextHi, fontSize = 11.sp)
                           }
                       }
+                  }
+                  if (showThemePicker) {
+                      AlertDialog(
+                          onDismissRequest = { showThemePicker = false },
+                          title = { Text("انتخاب پوسته", color = TextHi, fontWeight = FontWeight.Bold) },
+                          text = {
+                              Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                  PALETTES.forEachIndexed { index, theme ->
+                                      Row(
+                                          Modifier.fillMaxWidth()
+                                              .clip(RoundedCornerShape(14.dp))
+                                              .background(if (s.palette == index) theme.a.copy(alpha = 0.20f) else Color.Transparent)
+                                              .border(1.dp, if (s.palette == index) theme.a else Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                                              .clickable {
+                                                  Sound.set { it.copy(palette = index) }
+                                                  prefs.edit().putInt("selected_theme", index).apply()
+                                                  showThemePicker = false
+                                              }
+                                              .padding(horizontal = 12.dp, vertical = 11.dp),
+                                          verticalAlignment = Alignment.CenterVertically
+                                      ) {
+                                          Box(Modifier.size(18.dp).clip(CircleShape)
+                                              .background(Brush.linearGradient(listOf(theme.a, theme.b))))
+                                          Spacer(Modifier.width(10.dp))
+                                          Text(theme.name, color = TextHi, modifier = Modifier.weight(1f),
+                                              fontWeight = if (s.palette == index) FontWeight.Bold else FontWeight.Medium)
+                                          if (s.palette == index) Text("✓", color = theme.a, fontWeight = FontWeight.Bold)
+                                      }
+                                  }
+                              }
+                          },
+                          confirmButton = {
+                              TextButton(onClick = { showThemePicker = false }) {
+                                  Text("بستن", color = p.a)
+                              }
+                          },
+                          containerColor = Color(0xFF171827)
+                      )
                   }
               }
           }
