@@ -828,7 +828,11 @@ jobs:
               Pal("پاییز", Color(0xFFFF8A24), Color(0xFFE34B18), Color(0xFFFFC45B),
                   Color(0xFF1B0803), Color(0xFF4A1A08), Color(0xFF240A12)),
               Pal("زمستان", Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFFE0F2FE),
-                  Color(0xFF031329), Color(0xFF082B58), Color(0xFF071A3C))
+                  Color(0xFF031329), Color(0xFF082B58), Color(0xFF071A3C)),
+              Pal("بهار", Color(0xFFFF8FC7), Color(0xFFEC4899), Color(0xFFFFE4F0),
+                  Color(0xFF10243A), Color(0xFF245B57), Color(0xFF193D48)),
+              Pal("تابستان", Color(0xFFFFD166), Color(0xFF06B6D4), Color(0xFFFFF0B3),
+                  Color(0xFF073047), Color(0xFF0B6672), Color(0xFF123D4A))
           )
           
           val TextHi = Color(0xFFF3EFE9)
@@ -904,8 +908,8 @@ jobs:
               Box(Modifier.size(side).clip(CircleShape).background(Brush.radialGradient(listOf(p.bg2,p.bg1,Color.Black)))
                   .border(2.dp,Brush.linearGradient(listOf(p.b,Color.White,p.a)),CircleShape).padding(7.dp)
                   .border(1.dp,p.b.copy(alpha=.75f),CircleShape),contentAlignment=Alignment.Center) {
-                  Text(when(theme){1->"◈";2->"♫";4->"🍁";5->"❄";else->"♫"},color=Color.White,
-                      fontSize=if(theme==5||theme==4)54.sp else 66.sp,fontWeight=FontWeight.Light)
+                  Text(when(theme){1->"◈";2->"♫";4->"🍁";5->"❄";6->"🌸";7->"☀";else->"♫"},color=Color.White,
+                      fontSize=if(theme in 4..7)54.sp else 66.sp,fontWeight=FontWeight.Light)
               }
           }
 
@@ -1043,6 +1047,40 @@ jobs:
                               }
                           }
                       }
+                      6 -> { // Spring: blossom canopy and green hills
+                          drawCircle(Color(0xFFFFE7A8).copy(alpha = 0.18f), w * 0.20f,
+                              Offset(w * 0.78f + sin(t) * w * 0.025f, h * 0.20f))
+                          val hill = Path().apply {
+                              moveTo(0f, h * 0.62f); cubicTo(w * 0.25f, h * 0.38f, w * 0.55f, h * 0.68f, w, h * 0.43f)
+                              lineTo(w, h); lineTo(0f, h); close()
+                          }
+                          drawPath(hill, Color(0xFF1C7054).copy(alpha = 0.78f))
+                          for (i in 0..15) {
+                              val x = w * i / 15f
+                              val y = h * (0.50f + (i % 4) * 0.055f) + sin(t + i) * 5f
+                              drawCircle(Color(0xFF164B3C), w * 0.055f, Offset(x, y))
+                              drawCircle(Color(0xFFFFB7D5).copy(alpha = 0.82f), w * 0.018f, Offset(x, y - h * 0.035f))
+                          }
+                      }
+                      7 -> { // Summer: sunlit coast and shimmering water
+                          drawCircle(Color(0xFFFFD166).copy(alpha = 0.22f), w * 0.20f,
+                              Offset(w * 0.74f + sin(t) * w * 0.02f, h * 0.22f))
+                          val shore = Path().apply {
+                              moveTo(0f, h * 0.58f); cubicTo(w * 0.25f, h * 0.42f, w * 0.55f, h * 0.62f, w, h * 0.48f)
+                              lineTo(w, h); lineTo(0f, h); close()
+                          }
+                          drawPath(shore, Color(0xFF087B83).copy(alpha = 0.72f))
+                          for (i in 0..18) {
+                              val y = h * (0.62f + i * 0.018f)
+                              val shimmer = sin(t * 1.4f + i * 0.7f) * w * 0.035f
+                              drawLine(Color(0xFFFFE9A8).copy(alpha = 0.14f),
+                                  Offset(w * 0.18f + shimmer, y), Offset(w * 0.82f - shimmer, y), 1.6f)
+                          }
+                          for (i in 0..10) {
+                              val x = w * i / 10f
+                              drawCircle(Color(0xFF064B55), w * 0.045f, Offset(x, h * (0.76f + (i % 3) * 0.035f)))
+                          }
+                      }
                       else -> { // Icy mountain and pine silhouettes
                           drawCircle(Color(0xFFDDF6FF).copy(alpha = 0.14f), w * 0.16f, Offset(w * 0.78f, h * 0.18f))
                           val mountain = Path().apply {
@@ -1085,13 +1123,13 @@ jobs:
                           random.nextFloat() * 2f * PI.toFloat())
                   }
               }
-              if (!motion || season !in 4..5) return
+              if (!motion || season !in 4..7) return
               Canvas(modifier) {
                   val w = size.width
                   val h = size.height
                   val t = phase
                   when (season) {
-                      0 -> { // Spring: blossoms opening and a few drifting petals
+                      6 -> { // Spring: blossoms opening and drifting petals
                           particles.take(18).forEachIndexed { i, item ->
                               val x = item[0] * w
                               val y = item[1] * h * 0.88f
@@ -1110,7 +1148,7 @@ jobs:
                               drawCircle(Color(0xFFFFC5DC).copy(alpha = 0.42f), radius = item[2] * 1.3f, center = Offset(x, y))
                           }
                       }
-                      1 -> { // Summer: gentle flowing wind ribbons
+                      7 -> { // Summer: warm wind ribbons and fireflies
                           for (i in 0 until 9) {
                               val baseY = h * (0.12f + i * 0.095f)
                               val path = Path()
