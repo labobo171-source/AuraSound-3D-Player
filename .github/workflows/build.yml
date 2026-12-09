@@ -2675,62 +2675,76 @@ jobs:
                           // Autumn leaves and winter snow remain animated above the scenery.
                           SeasonalAtmosphere(s.palette, s.motion, Modifier.fillMaxSize())
                           when (page) {
-                              0 -> Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 4.dp),
-                                  horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
-                                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                      DigitalClock(p)
-                                      Spacer(Modifier.height(8.dp))
-                                      Disc(p, playing, s.motion, if (s.drivingMode) 110.dp else 142.dp)
-                                      Spacer(Modifier.height(6.dp))
-                                      Text(cur?.title ?: "یک آهنگ انتخاب کن", color = TextHi, fontSize = 18.sp,
-                                          fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                      Text(cur?.artist ?: "—", color = TextLo, fontSize = 12.sp, maxLines = 1)
-                                      if (s.spectrum) {
-                                          Spectrum(p, s, info.freqs, playing,
-                                              Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 10.dp))
-                                      } else {
-                                          Spacer(Modifier.height(12.dp))
+                              0 -> Column(
+                                  Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 5.dp),
+                                  horizontalAlignment = Alignment.CenterHorizontally,
+                                  verticalArrangement = Arrangement.spacedBy(8.dp)
+                              ) {
+                                  // Redesigned player stage: compact clock, hero artwork, live spectrum and a dedicated control dock.
+                                  DigitalClock(p, compact = true)
+                                  Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                      Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                          verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                          Box(contentAlignment = Alignment.Center) {
+                                              Box(Modifier.size(190.dp).clip(CircleShape)
+                                                  .background(Brush.radialGradient(listOf(p.b.copy(alpha = 0.30f), p.a.copy(alpha = 0.12f), Color.Transparent))))
+                                              Disc(p, playing, s.motion, 158.dp)
+                                          }
+                                          Text(cur?.title ?: "یک آهنگ انتخاب کن", color = TextHi, fontSize = 19.sp,
+                                              fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                          Text(cur?.artist ?: "—", color = TextLo, fontSize = 12.sp, maxLines = 1)
                                       }
-                                      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                          horizontalArrangement = Arrangement.Center) {
-                                          Text("Visualization", color = TextLo, fontSize = 11.sp)
-                                          Spacer(Modifier.width(8.dp))
-                                          Switch(checked = s.spectrum,
-                                              onCheckedChange = { v -> Sound.set { it.copy(spectrum = v) } },
-                                              colors = SwitchDefaults.colors(checkedThumbColor = p.b,
-                                                  checkedTrackColor = p.a.copy(alpha = 0.5f)))
-                                      }
-                                      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                          listOf(listOf(0, 1, 2), listOf(3, 4, 5)).forEach { themeRow ->
-                                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                  themeRow.forEach { themeIndex ->
-                                                      val themeName = PALETTES[themeIndex].name
-                                                      Box(Modifier.weight(1f)) {
-                                                          Chip(if (s.palette == themeIndex) "$themeName ✓" else themeName,
-                                                              PALETTES[themeIndex].a) {
-                                                              Sound.set { it.copy(palette = themeIndex) }
-                                                              prefs.edit().putInt("selected_theme", themeIndex).apply()
-                                                          }
-                                                      }
+                                  }
+                                  if (s.spectrum) {
+                                      Spectrum(p, s, info.freqs, playing,
+                                          Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp))
+                                  }
+                                  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                      horizontalArrangement = Arrangement.Center) {
+                                      Text("Visualization", color = TextLo, fontSize = 11.sp)
+                                      Spacer(Modifier.width(8.dp))
+                                      Switch(checked = s.spectrum,
+                                          onCheckedChange = { v -> Sound.set { it.copy(spectrum = v) } },
+                                          colors = SwitchDefaults.colors(checkedThumbColor = Color.White,
+                                              checkedTrackColor = p.a, uncheckedThumbColor = TextLo))
+                                  }
+                                  // Six complete skin selectors, presented as compact swatches rather than generic chips.
+                                  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                      listOf(listOf(0, 1, 2), listOf(3, 4, 5)).forEach { themeRow ->
+                                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                              themeRow.forEach { themeIndex ->
+                                                  val theme = PALETTES[themeIndex]
+                                                  val active = s.palette == themeIndex
+                                                  Column(Modifier.weight(1f).height(43.dp).clip(RoundedCornerShape(13.dp))
+                                                      .background(Brush.linearGradient(listOf(theme.bg2, theme.a.copy(alpha = 0.78f), theme.bg1)))
+                                                      .border(if (active) 2.dp else 1.dp,
+                                                          if (active) Color.White else theme.b.copy(alpha = 0.55f),
+                                                          RoundedCornerShape(13.dp))
+                                                      .clickable {
+                                                          Sound.set { it.copy(palette = themeIndex) }
+                                                          prefs.edit().putInt("selected_theme", themeIndex).apply()
+                                                      }.padding(horizontal = 5.dp),
+                                                      horizontalAlignment = Alignment.CenterHorizontally,
+                                                      verticalArrangement = Arrangement.Center) {
+                                                      Text(if (active) "${theme.name} ✓" else theme.name,
+                                                          color = Color.White, fontSize = 11.sp,
+                                                          fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                                          maxLines = 1)
                                                   }
                                               }
                                           }
                                       }
-                                      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                          Badge(if (s.power) "EQ روشن" else "EQ خاموش", if (s.power) p.b else TextLo)
-                                          if (s.surround3d) Badge("3D Surround", Info)
-                                          if (s.speaker3d) Badge("3D Speaker", p.b)
-                                          if (s.drivingMode) Badge("رانندگی", Warning)
-                                      }
                                   }
-                                  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                                      .background(Color(0x1AFFFFFF)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                                  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
+                                      .background(Color(0xB51A263A))
+                                      .border(1.dp, p.b.copy(alpha = 0.28f), RoundedCornerShape(23.dp))
+                                      .padding(horizontal = 12.dp, vertical = 7.dp)) {
                                       val max = dur.toFloat().coerceAtLeast(1f)
                                       Slider(value = pos.toFloat().coerceIn(0f, max),
                                           onValueChange = { player?.seekTo(it.toLong()) }, valueRange = 0f..max,
                                           colors = SliderDefaults.colors(thumbColor = p.b, activeTrackColor = p.a,
-                                              inactiveTrackColor = Hairline, activeTickColor = Color.Transparent,
-                                              inactiveTickColor = Color.Transparent))
+                                              inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+                                              activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
                                       Row(Modifier.fillMaxWidth()) {
                                           Text(fmt(pos), color = TextLo, fontSize = 10.sp)
                                           Spacer(Modifier.weight(1f))
@@ -2739,20 +2753,21 @@ jobs:
                                       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
                                           verticalAlignment = Alignment.CenterVertically) {
                                           IconButton(onClick = { player?.let { it.shuffleModeEnabled = !shuffle } }) {
-                                              Icon(Icons.Rounded.Shuffle, null, tint = if (shuffle) p.b else TextLo)
+                                              Icon(Icons.Rounded.Shuffle, null, tint = if (shuffle) p.b else TextHi)
                                           }
                                           IconButton(onClick = { player?.seekToPreviousMediaItem() }) {
-                                              Icon(Icons.Rounded.SkipPrevious, null, tint = TextHi, modifier = Modifier.size(if (s.drivingMode) 36.dp else 30.dp))
+                                              Icon(Icons.Rounded.SkipPrevious, null, tint = TextHi, modifier = Modifier.size(29.dp))
                                           }
-                                          Box(Modifier.size(if (s.drivingMode) 72.dp else 58.dp).clip(CircleShape)
+                                          Box(Modifier.size(62.dp).clip(CircleShape)
                                               .background(Brush.linearGradient(listOf(p.a, p.b)))
+                                              .border(2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
                                               .clickable { player?.let { if (it.isPlaying) it.pause() else it.play() } },
                                               contentAlignment = Alignment.Center) {
                                               Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                  null, tint = Color.White, modifier = Modifier.size(32.dp))
+                                                  null, tint = Color.White, modifier = Modifier.size(34.dp))
                                           }
                                           IconButton(onClick = { player?.seekToNext() }) {
-                                              Icon(Icons.Rounded.SkipNext, null, tint = TextHi, modifier = Modifier.size(if (s.drivingMode) 36.dp else 30.dp))
+                                              Icon(Icons.Rounded.SkipNext, null, tint = TextHi, modifier = Modifier.size(29.dp))
                                           }
                                           IconButton(onClick = {
                                               player?.let { it.repeatMode = when (repeat) {
@@ -2762,7 +2777,7 @@ jobs:
                                               } }
                                           }) {
                                               Icon(if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                                  null, tint = if (repeat != Player.REPEAT_MODE_OFF) p.b else TextLo)
+                                                  null, tint = if (repeat != Player.REPEAT_MODE_OFF) p.b else TextHi)
                                           }
                                       }
                                   }
