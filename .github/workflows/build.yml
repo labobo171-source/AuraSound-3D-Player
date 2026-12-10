@@ -777,6 +777,9 @@ jobs:
           import androidx.compose.animation.core.rememberInfiniteTransition
           import androidx.compose.animation.core.tween
           import androidx.compose.foundation.Canvas
+          import androidx.compose.foundation.Image
+          import androidx.compose.ui.layout.ContentScale
+          import androidx.compose.ui.res.painterResource
           import androidx.compose.foundation.background
           import androidx.compose.foundation.layout.Box
           import androidx.compose.foundation.layout.size
@@ -938,6 +941,21 @@ jobs:
                   label = "scenery-phase"
               )
               val pal = PALETTES[theme.coerceIn(0, PALETTES.lastIndex)]
+              if (theme in 4..7) {
+                  val scenicResource = when (theme) {
+                      4 -> R.drawable.season_autumn
+                      5 -> R.drawable.season_winter
+                      6 -> R.drawable.season_spring
+                      else -> R.drawable.season_summer
+                  }
+                  Image(
+                      painter = painterResource(id = scenicResource),
+                      contentDescription = null,
+                      modifier = modifier,
+                      contentScale = ContentScale.Crop
+                  )
+                  return
+              }
               Canvas(modifier) {
                   val w = size.width
                   val h = size.height
